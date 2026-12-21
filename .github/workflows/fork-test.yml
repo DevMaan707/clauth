@@ -1,0 +1,56 @@
+name: fork test
+
+# On-demand Linux test run for the fork: the build machine has no room for a
+# target dir, and ci.yml runs every OS. Same env and profile as ci.yml so it
+# restores mommy's dependency cache.
+on:
+  workflow_dispatch:
+    inputs:
+      filter:
+        description: nextest filterset; empty runs the whole suite
+        required: false
+        default: ""
+      clippy:
+        description: run clippy -D warnings first
+        type: boolean
+        default: false
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_NET_RETRY: "10"
+  CARGO_HTTP_MULTIPLEXING: "false"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_RELEASE_LTO: "false"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - run: |
+          sudo apt-get update && sudo apt-get install -y mold zsh fish
+          echo "RUSTFLAGS=${RUSTFLAGS} -C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          bin="${CARGO_HOME:-$HOME/.cargo}/bin"; mkdir -p "$bin"
+          curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C "$bin"
+      - if: inputs.clippy
+        run: cargo clippy --locked --all-targets --all-features --release -- -D warnings
+      - name: test
+        env:
+          FILTER: ${{ inputs.filter }}
+        run: |
+          set -o pipefail
+          if [ -n "$FILTER" ]; then
+            cargo nextest run --locked --release --all-targets --all-features --no-fail-fast -E "$FILTER" 2>&1 | tee test.log
+          else
+            cargo nextest run --locked --release --all-targets --all-features --no-fail-fast 2>&1 | tee test.log
+          fi
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-log
+          path: test.log
+          if-no-files-found: ignore
