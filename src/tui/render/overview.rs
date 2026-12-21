@@ -83,7 +83,7 @@ struct Tank {
     seven: Fuel,
     /// The feeding row's 5h refill time.
     reset: Option<String>,
-    /// `spent 1d1h`: drawn in the 7d gauge's place where it fits.
+    /// `spent 1d1h`: the note a spent week takes.
     spent: Option<String>,
     note: Option<(String, Style)>,
 }
@@ -524,7 +524,7 @@ fn cannot_feed(reason: &BlockedReason) -> bool {
 }
 
 /// The walk's reason in a few words, `clauth start --auto --explain`'s
-/// vocabulary cut to a note. A spent week rides the 7d cell instead.
+/// vocabulary cut to a note. A spent week names its refill instead.
 fn reason_note(reason: &BlockedReason) -> Option<(String, Style)> {
     let fig = |pct: f64| format!("{:.0}", pct.clamp(0.0, 999.0));
     let (text, style) = match reason {
@@ -739,13 +739,16 @@ fn span_label(secs: i64) -> String {
     }
 }
 
-/// The style a figure and its gauge fill take: muted for an old or stepped-
-/// down reading, red past the switch line, clay on the feeding row.
+/// The style a figure and its gauge fill take: muted for an old reading, red
+/// past the switch line, else muted on a stepped-down row and clay on the
+/// feeding row.
 fn fuel_style(tank: &Tank, pct: f64, line: Option<f64>, old: bool, fill: bool) -> Style {
-    if old || (tank.quiet && !tank.feeding) {
+    if old {
         theme::muted()
     } else if line.is_some_and(|l| pct >= l) {
         theme::spent()
+    } else if tank.quiet && !tank.feeding {
+        theme::muted()
     } else if tank.feeding {
         theme::feed()
     } else if fill {
@@ -781,9 +784,8 @@ fn gauge_spans(pct: f64, line: Option<f64>, cells: usize, fill: Style) -> Vec<Sp
     spans
 }
 
-/// One window cell, `cell_w(gauge)` wide. `spent` takes the gauge's place
-/// when it fits there.
-fn fuel_spans(tank: &Tank, fuel: &Fuel, gauge: usize, spent: Option<&str>) -> Vec<Span<'static>> {
+/// One window cell, `cell_w(gauge)` wide.
+fn fuel_spans(tank: &Tank, fuel: &Fuel, gauge: usize) -> Vec<Span<'static>> {
     let width = cell_w(gauge);
     let word = |text: &str, style: Style| {
         let text = truncate(text, width);
@@ -799,15 +801,12 @@ fn fuel_spans(tank: &Tank, fuel: &Fuel, gauge: usize, spent: Option<&str>) -> Ve
             )];
             if gauge > 0 {
                 spans.push(Span::raw(" "));
-                match spent.filter(|s| grapheme_cells(s) <= gauge) {
-                    Some(text) => spans.extend(word_in(text, gauge, theme::spent())),
-                    None => spans.extend(gauge_spans(
-                        *pct,
-                        *line,
-                        gauge,
-                        fuel_style(tank, *pct, *line, *old, true),
-                    )),
-                }
+                spans.extend(gauge_spans(
+                    *pct,
+                    *line,
+                    gauge,
+                    fuel_style(tank, *pct, *line, *old, true),
+                ));
             }
             spans
         }
@@ -821,15 +820,6 @@ fn fuel_spans(tank: &Tank, fuel: &Fuel, gauge: usize, spent: Option<&str>) -> Ve
         Fuel::Text(text) => word(text, theme::secondary()),
         Fuel::Empty => word(&format!("{:>FIG$}", "—"), theme::muted()),
     }
-}
-
-/// `text` left in `cells`, padded.
-fn word_in(text: &str, cells: usize, style: Style) -> Vec<Span<'static>> {
-    let pad = cells.saturating_sub(grapheme_cells(text));
-    vec![
-        Span::styled(text.to_owned(), style),
-        Span::raw(" ".repeat(pad)),
-    ]
 }
 
 /// One table row at `width` cells.
@@ -857,7 +847,7 @@ fn tank_line(tank: &Tank, cols: Columns, width: usize, selected: bool) -> Line<'
     let (name, pad) = fixed_split(&tank.name, cols.name);
     spans.push(Span::styled(name, name_style));
     spans.push(Span::raw(format!("{pad}  ")));
-    spans.extend(fuel_spans(tank, &tank.five, cols.gauge, None));
+    spans.extend(fuel_spans(tank, &tank.five, cols.gauge));
     if cols.reset > 0 {
         let reset = tank.reset.as_deref().unwrap_or("");
         spans.push(Span::styled(
@@ -866,13 +856,11 @@ fn tank_line(tank: &Tank, cols: Columns, width: usize, selected: bool) -> Line<'
         ));
     }
     spans.push(Span::raw("  "));
-    let spent = tank.spent.as_deref();
-    spans.extend(fuel_spans(tank, &tank.seven, cols.gauge, spent));
-    // The note column: a spent week the gauge could not hold, else the note.
-    let spent_in_gauge = spent.is_some_and(|s| cols.gauge > 0 && grapheme_cells(s) <= cols.gauge);
-    let note = match spent {
-        Some(text) if !spent_in_gauge => Some((text.to_owned(), theme::spent())),
-        _ => tank.note.clone(),
+    spans.extend(fuel_spans(tank, &tank.seven, cols.gauge));
+    // The note column: a spent week's refill, else the note.
+    let note = match &tank.spent {
+        Some(text) => Some((text.clone(), theme::spent())),
+        None => tank.note.clone(),
     };
     let room = width.saturating_sub(cols.note_at());
     if let Some((text, style)) = note

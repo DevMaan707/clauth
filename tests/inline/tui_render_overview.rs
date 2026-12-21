@@ -168,7 +168,7 @@ fn a_plan_without_a_5h_window_says_so() {
 }
 
 /// A member whose week is spent cannot feed: `╳` in red takes its rail cell,
-/// and its 7d gauge gives way to `spent` and the time until it refills.
+/// and its note names `spent` and the time until it refills.
 #[test]
 fn a_spent_week_crosses_its_rail_and_names_its_refill() {
     let _home = HomeSandbox::new();
@@ -191,7 +191,13 @@ fn a_spent_week_crosses_its_rail_and_names_its_refill() {
     let rows = buffer_rows(&buf);
     assert!(rows[2].starts_with("╳ 2  s "), "{rows:#?}");
     assert_eq!(buf[(0, 2)].fg, theme::spent_color(), "the cross is red");
-    assert!(rows[2].contains("100 spent 1d1h"), "{rows:#?}");
+    let first_block = rows[2].chars().position(|c| c == '█').expect("a block") as u16;
+    assert_eq!(
+        buf[(first_block, 2)].fg,
+        theme::spent_color(),
+        "the fill past the line is red"
+    );
+    assert!(rows[2].trim_end().ends_with("  spent 1d1h"), "{rows:#?}");
 }
 
 /// Under 48 columns the table draws figures only: no track, tick or block
