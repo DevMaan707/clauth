@@ -157,13 +157,6 @@ impl<M: Mascot> Stage<M> {
         self.playing.map(|playing| playing.anim)
     }
 
-    /// Render tests pin one animation instead of sampling the random launch
-    /// choice. Never compiled into the binary.
-    #[cfg(test)]
-    pub(crate) fn play(&mut self, anim: M::Anim, start_ms: u64) {
-        self.playing = Some(Playing { anim, start_ms });
-    }
-
     /// The lines to draw now, from the mascot's own draw: the running
     /// animation's frame, or the rest pose between animations.
     pub(crate) fn draw(&self, now_ms: u64) -> Vec<Line<'static>> {

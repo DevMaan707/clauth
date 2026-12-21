@@ -33,8 +33,7 @@ mod scheduler;
 // `scan_auto_switch` already uses.
 #[cfg(test)]
 pub(crate) use scheduler::{
-    SchedulerState, codex_resets_tick_at, publish_blanked_countdowns,
-    set_tick_fetch_deadline_override, tick,
+    SchedulerState, codex_resets_tick_at, set_tick_fetch_deadline_override, tick,
 };
 // Gated like its one caller, the re-entered daemon child.
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]

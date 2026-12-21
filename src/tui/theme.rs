@@ -15,7 +15,7 @@
 #[cfg(test)]
 use std::cell::Cell;
 #[cfg(not(test))]
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use ratatui::style::{Color, Modifier, Style};
 
@@ -57,16 +57,9 @@ impl Tier {
 #[cfg(not(test))]
 static TIER: AtomicU8 = AtomicU8::new(0);
 
-/// Terminal family holder, paired with [`TIER`]. Claude Code draws a different
-/// working-line set when `TERM` is `xterm-ghostty`, so the choice is made once
-/// at startup rather than per frame.
-#[cfg(not(test))]
-static GHOSTTY: AtomicBool = AtomicBool::new(false);
-
 #[cfg(test)]
 thread_local! {
     static TIER: Cell<u8> = const { Cell::new(0) };
-    static GHOSTTY: Cell<bool> = const { Cell::new(false) };
 }
 
 /// The environment the production detection reads.
@@ -76,20 +69,18 @@ fn process_env(key: &str) -> Option<String> {
 
 /// The startup detection read through `env`, the only seam it has to the
 /// process environment: the tier comes from `$COLORTERM` (`truecolor` or
-/// `24bit` → [`Tier::Full`], anything else → [`Tier::Compatible`]), the
-/// ghostty flag from `TERM == "xterm-ghostty"`. `NO_COLOR` is the terminal
+/// `24bit` → [`Tier::Full`], anything else → [`Tier::Compatible`]).
+/// `NO_COLOR` is the terminal
 /// library's to honour: crossterm's `Colored` display path drops colour while
 /// it is set. `TERM=dumb` is no tier: crossterm 0.29 (measured 2026-10-31)
 /// reads `TERM` only in `available_color_count`, which the TUI never calls,
 /// and in its windows ANSI probe once VT processing fails to enable. The tier
 /// ignores both.
-pub(crate) fn detect_with(env: impl Fn(&str) -> Option<String>) -> (Tier, bool) {
-    let tier = match env("COLORTERM").unwrap_or_default().to_lowercase().as_str() {
+pub(crate) fn detect_with(env: impl Fn(&str) -> Option<String>) -> Tier {
+    match env("COLORTERM").unwrap_or_default().to_lowercase().as_str() {
         "truecolor" | "24bit" => Tier::Full,
         _ => Tier::Compatible,
-    };
-    let ghostty = env("TERM").is_some_and(|term| term == "xterm-ghostty");
-    (tier, ghostty)
+    }
 }
 
 /// Detect the tier from the process environment (see [`detect_with`]).
@@ -97,35 +88,13 @@ pub(crate) fn detect_with(env: impl Fn(&str) -> Option<String>) -> (Tier, bool) 
 /// fallback's caller is `cfg(not(test))` and so is this.
 #[cfg(not(test))]
 pub(crate) fn detect() -> Tier {
-    detect_with(process_env).0
+    detect_with(process_env)
 }
 
-/// Seed the process tier and terminal family at startup.
+/// Seed the process tier at startup.
 /// Precedence (highest first): explicit override → auto-detect.
 pub(crate) fn init(override_tier: Option<Tier>) {
-    let (tier, ghostty) = detect_with(process_env);
-    set_tier(override_tier.unwrap_or(tier));
-    set_ghostty(ghostty);
-}
-
-/// Whether the terminal is the family Claude Code draws its other working-line
-/// set for.
-pub(crate) fn ghostty_marks() -> bool {
-    #[cfg(not(test))]
-    {
-        GHOSTTY.load(Ordering::Relaxed)
-    }
-    #[cfg(test)]
-    {
-        GHOSTTY.with(Cell::get)
-    }
-}
-
-pub(crate) fn set_ghostty(on: bool) {
-    #[cfg(not(test))]
-    GHOSTTY.store(on, Ordering::Relaxed);
-    #[cfg(test)]
-    GHOSTTY.with(|c| c.set(on));
+    set_tier(override_tier.unwrap_or_else(|| detect_with(process_env)));
 }
 
 /// Swap the active tier at runtime. The next render reads the new value, so the
@@ -195,10 +164,11 @@ pub(crate) fn bg_sunken() -> Color {
     pick(Color::Rgb(17, 17, 27), Color::Indexed(233))
 }
 
-/// The base surface fill (`BG`), unpainted on the compatible tier.
+/// The base surface fill: the terminal's own background on both tiers, so the
+/// panel sits quietly beside whatever shares the terminal with it.
 #[inline]
 pub(crate) fn surface_fill() -> Color {
-    pick(Color::Rgb(30, 30, 46), Color::Reset)
+    Color::Reset
 }
 
 /// The sunken surface fill (`BG_SUNKEN`), unpainted on the compatible tier.
@@ -248,53 +218,50 @@ pub(crate) fn accent_2_color() -> Color {
     pick(Color::Rgb(217, 119, 87), Color::Indexed(173))
 }
 
-/// A provider the Overview's identity wave recognizes by type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CrestProvider {
-    Anthropic,
-    DeepSeek,
-    Zai,
-    Alibaba,
-    OpenRouter,
-    MiniMax,
-    Codex,
+// ── Fuel panel ────────────────────────────────────────────────────────────────
+//
+// The Overview and the chrome around it: quiet neutrals on the terminal's own
+// colors, one clay accent held by the account feeding now, and a toned-down
+// red for a tank that is spent or past its switch line.
+
+/// Primary text: the terminal's own foreground.
+pub(crate) fn primary() -> Style {
+    Style::default().fg(Color::Reset)
 }
 
-impl CrestProvider {
-    /// Every variant, in declaration order. Test-only: the palette pins walk it
-    /// to prove each provider a variant can name has a reviewed crest.
-    #[cfg(test)]
-    pub(crate) const ALL: [CrestProvider; 7] = [
-        CrestProvider::Anthropic,
-        CrestProvider::DeepSeek,
-        CrestProvider::Zai,
-        CrestProvider::Alibaba,
-        CrestProvider::OpenRouter,
-        CrestProvider::MiniMax,
-        CrestProvider::Codex,
-    ];
+/// Secondary text and gauge fill, about xterm grey 245.
+#[inline]
+pub(crate) fn secondary_color() -> Color {
+    pick(Color::Rgb(138, 138, 138), Color::Indexed(245))
 }
 
-/// The full-tier RGB of a provider's identity-wave crest. Each holds 4.5:1
-/// against `BG` and `BG_HOVER`; z.ai's sweeps dark, below `TEXT_DIM`.
-pub(crate) fn crest_rgb(provider: CrestProvider) -> (u8, u8, u8) {
-    match provider {
-        CrestProvider::Anthropic => (217, 119, 87), // 5.25:1 BG, 4.64:1 BG_HOVER
-        CrestProvider::DeepSeek => (0x67, 0x99, 0xFE), // 5.91:1 BG, 5.21:1 BG_HOVER
-        CrestProvider::Zai => (0x8A, 0x90, 0xA6),   // 5.17:1 BG, 4.56:1 BG_HOVER
-        CrestProvider::Alibaba => (0xFF, 0x6A, 0x00), // 5.71:1 BG, 5.04:1 BG_HOVER
-        CrestProvider::OpenRouter => (0xC8, 0xFF, 0x00), // 13.87:1 BG, 12.24:1 BG_HOVER
-        CrestProvider::MiniMax => (0xFF, 0x51, 0x51), // 5.11:1 BG, 4.51:1 BG_HOVER
-        CrestProvider::Codex => (205, 214, 244),    // 11.34:1 BG, 10.01:1 BG_HOVER
-    }
+pub(crate) fn secondary() -> Style {
+    Style::default().fg(secondary_color())
 }
 
-/// A provider's crest color. The wave's own tier check is the single gate that
-/// keeps the crest off the compatible tier, so this answers the full-tier RGB
-/// on every tier.
-pub(crate) fn crest_color(provider: CrestProvider) -> Color {
-    let (r, g, b) = crest_rgb(provider);
-    Color::Rgb(r, g, b)
+/// Labels, rails and gauge tracks, about xterm grey 240.
+#[inline]
+pub(crate) fn muted_color() -> Color {
+    pick(Color::Rgb(88, 88, 88), Color::Indexed(240))
+}
+
+pub(crate) fn muted() -> Style {
+    Style::default().fg(muted_color())
+}
+
+/// The account feeding now: Claude clay, the panel's one accent.
+pub(crate) fn feed() -> Style {
+    Style::default().fg(accent_2_color())
+}
+
+/// A tank that is spent or past its switch line.
+#[inline]
+pub(crate) fn spent_color() -> Color {
+    pick(Color::Rgb(196, 85, 77), Color::Indexed(167))
+}
+
+pub(crate) fn spent() -> Style {
+    Style::default().fg(spent_color())
 }
 
 /// Clawd's `clawd_background` cut-out colour: `rgb(0,0,0)` in the source's dark
@@ -511,32 +478,26 @@ pub(crate) fn toggle_off() -> &'static str {
     }
 }
 
-// Claude Code's working-line marks, in its default terminals and in the set it
-// draws when `TERM` is `xterm-ghostty`.
-const CLAUDE_WORKING_FRAMES: [&str; 6] = ["·", "✢", "*", "✶", "✻", "✽"];
-const CLAUDE_WORKING_FRAMES_GHOSTTY: [&str; 6] = ["·", "✢", "✳", "✶", "✻", "✻"];
-const CLAUDE_WORKING_PERIOD_MS: u64 = 2_000;
-const CLAUDE_WORKING_SNAP_MS: u64 = 64;
+// ── Fuel panel marks ──────────────────────────────────────────────────────────
 
-/// The active claude account's mark `elapsed_ms` into its working animation:
-/// six frames over a 2 s period, eased in and out by a cosine.
-pub(crate) fn active_claude_frame(elapsed_ms: u64, ghostty: bool) -> &'static str {
-    let phase =
-        elapsed_ms / CLAUDE_WORKING_SNAP_MS * CLAUDE_WORKING_SNAP_MS % CLAUDE_WORKING_PERIOD_MS;
-    let turn = std::f64::consts::TAU * phase as f64 / CLAUDE_WORKING_PERIOD_MS as f64;
-    let index = ((1.0 - turn.cos()) / 2.0 * 5.0).round() as usize;
-    let frames = if ghostty {
-        &CLAUDE_WORKING_FRAMES_GHOSTTY
-    } else {
-        &CLAUDE_WORKING_FRAMES
-    };
-    frames[index.min(frames.len() - 1)]
-}
-
-/// The mark an active claude account rests on while it spends nothing.
-pub(crate) fn active_claude_rest() -> &'static str {
-    CLAUDE_WORKING_FRAMES[4]
-}
+/// The account feeding now.
+pub(crate) const FEEDING: &str = "\u{25c6}";
+/// A chain member that cannot feed.
+pub(crate) const DRY: &str = "\u{2573}";
+/// The feed line: its top, its run, its end, and a chain of one.
+pub(crate) const RAIL_TOP: &str = "\u{2577}";
+pub(crate) const RAIL: &str = "\u{2502}";
+pub(crate) const RAIL_END: &str = "\u{2575}";
+pub(crate) const RAIL_LONE: &str = "\u{2576}";
+/// A gauge's switch line.
+pub(crate) const TICK: &str = "\u{254e}";
+/// A gauge's empty cell.
+pub(crate) const GAUGE_TRACK: &str = "\u{00b7}";
+/// A gauge cell by eighths filled, `0` to `8`.
+pub(crate) const EIGHTHS: [&str; 9] = [
+    "", "\u{258f}", "\u{258e}", "\u{258d}", "\u{258c}", "\u{258b}", "\u{258a}", "\u{2589}",
+    "\u{2588}",
+];
 
 /// The active codex account's mark. Static on both tiers.
 pub(crate) fn active_codex_mark() -> &'static str {

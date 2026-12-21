@@ -16816,9 +16816,9 @@ fn standdown_sweeps_bootstrap_queued_marks() {
 /// cache seed derives `Fresh`/`Cached` off the cache clock and this instance
 /// runs no fetch, so nothing else publishes `AuthExpired`. The tick seeds the
 /// verdict from the record, and the Overview row reads it off the app's own
-/// snapshot — the suppressed account's timer cell is blank, as the holder's
-/// is. A cleared record (the holder re-keyed or re-logged the account) drops
-/// the seed at the next tick and the row returns to its derived overdue age.
+/// snapshot — the suppressed account's row names the expired login, as the
+/// holder's does. A cleared record (the holder re-keyed or re-logged the
+/// account) drops the seed at the next tick and the row stops naming it.
 #[test]
 fn a_stood_down_mirror_blanks_a_suppressed_endpoint_row_from_its_durable_record() {
     use crate::profile::{AppConfig, AppState};
@@ -16939,8 +16939,8 @@ fn a_stood_down_mirror_blanks_a_suppressed_endpoint_row_from_its_durable_record(
     );
     let row = row_of(&app, name);
     assert!(
-        !row.split_whitespace().any(|w| w.starts_with('+')),
-        "the suppressed row's timer cell is blank, never an overdue age:\n{row}"
+        row.contains("login expired"),
+        "the suppressed row names the expired login:\n{row}"
     );
     assert_eq!(
         readings.status_of(off_name),
@@ -16967,8 +16967,8 @@ fn a_stood_down_mirror_blanks_a_suppressed_endpoint_row_from_its_durable_record(
     );
     let row = row_of(&app, name);
     assert!(
-        row.split_whitespace().any(|w| w == "+4m"),
-        "the row returns to its derived overdue age:\n{row}"
+        !row.contains("login expired"),
+        "the row drops the verdict with the record:\n{row}"
     );
 }
 

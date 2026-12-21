@@ -1054,8 +1054,6 @@ impl Clawd {
 impl Mascot for Clawd {
     type Anim = Anim;
 
-    const SIZE: (usize, usize) = (COLS, ROWS);
-
     fn launch(&self) -> &'static [Anim] {
         big_pool(self.full_sprite)
     }

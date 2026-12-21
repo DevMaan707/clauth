@@ -2,16 +2,14 @@
 //! Screen-only helpers stay in their own modules.
 
 use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveDateTime, Timelike, Weekday};
-use ratatui::style::{Color, Style};
+use ratatui::style::Style;
 use ratatui::text::Span;
 
 use super::super::theme;
-use crate::format::{account_tier, format_pct};
 pub(super) use crate::format::{grapheme_cell_width, grapheme_cells};
-use crate::profile::{AppState, ClockFormat, Profile, ResetDisplay};
+use crate::profile::{AppState, ClockFormat, ResetDisplay};
 use crate::usage::{
-    FetchStatus, PlanEnd, ProfileActivity, UsageWindow, humanize_duration, iso_to_epoch_secs,
-    now_epoch_secs,
+    PlanEnd, ProfileActivity, UsageWindow, humanize_duration, iso_to_epoch_secs, now_epoch_secs,
 };
 
 pub(super) fn fixed(value: &str, width: usize) -> String {
@@ -118,53 +116,9 @@ pub(super) fn middle_truncate(s: &str, max: usize) -> String {
 #[path = "../../../tests/inline/tui_render_format.rs"]
 mod tests;
 
-/// Fetch-state cue for a profile's bracketed bars: amber while the row serves
-/// last-known numbers (cached / rate-limited both do — matches the amber
-/// `rate limited` badge on the usage detail line), red when the fetch failed or
-/// the setup token was refused, `None` when live.
-pub(super) fn fetch_cue_color(profile: &Profile, status: Option<FetchStatus>) -> Option<Color> {
-    if !profile.is_oauth() {
-        return None;
-    }
-    match status {
-        Some(FetchStatus::Cached | FetchStatus::RateLimited) => Some(theme::warning_color()),
-        Some(FetchStatus::Failed | FetchStatus::AuthExpired) => Some(theme::danger_color()),
-        _ => None,
-    }
-}
-
-/// The cue color when one is live, else the resting style (dim brackets,
-/// faint no-data dash).
-pub(super) fn cue_style(cue: Option<Color>, resting: Style) -> Style {
-    cue.map(|c| Style::default().fg(c)).unwrap_or(resting)
-}
-
 /// The house no-data glyph. A caller that has to branch on "is this cell empty"
 /// compares against this rather than a second copy of the literal.
 pub(super) const NO_DATA: &str = "—";
-
-/// The Overview kind column's tier chip. An account whose plan is not known yet
-/// gets [`NO_DATA`]: the old bare "Claude" read as a real plan, and this column
-/// is the one place a reader compares tiers side by side. The caller styles the
-/// cell, so it is the caller that keeps a no-data dash out of the identity pulse.
-pub(super) fn account_type_label(
-    profile: &Profile,
-    usage: Option<&crate::usage::UsageInfo>,
-) -> String {
-    if !profile.is_oauth() {
-        return "API".to_string();
-    }
-    account_tier(profile, usage)
-        .and_then(|t| t.short_label())
-        .unwrap_or_else(|| NO_DATA.to_string())
-}
-
-pub(super) fn bar_string_with_cells(pct: f64, cells: usize) -> String {
-    let pct = pct.clamp(0.0, 100.0);
-    let filled = ((pct / 100.0) * cells as f64).round() as usize;
-    let filled = filled.min(cells);
-    format!("{}{}", "█".repeat(filled), "░".repeat(cells - filled))
-}
 
 /// A duration as its largest whole unit, one unit only (`45s`, `4m`, `1h`,
 /// `2d`). The pool row's cooldown slot (4 cells) and the status feed's incident
@@ -227,207 +181,6 @@ pub(super) fn overdue_phrase(verb: &str, reading_clock: Option<u64>) -> String {
     }
 }
 
-/// The overview timer slot's overdue label: [`duration_label`]'s one-unit form
-/// up to 99 days, then whole weeks past 99 days and whole years past 99 weeks.
-/// The ages its callers produce (`now - due`, `due >= 0`) keep every form
-/// inside the slot's 4 inner cells until the wall clock passes ~2070, when the
-/// years arm's `+100y` (5 cells) would shift the row's columns.
-pub(super) fn overdue_label(age_ms: u64) -> String {
-    let days = age_ms / 86_400_000;
-    if days >= 100 {
-        let weeks = days / 7;
-        if weeks >= 100 {
-            format!("+{}y", weeks / 52)
-        } else {
-            format!("+{weeks}w")
-        }
-    } else {
-        // A deadline passed under a second ago is already overdue: its age
-        // reads `+1s`, never `+0s`.
-        format!("+{}", duration_label((age_ms / 1000).max(1)))
-    }
-}
-
-/// The widest whole reading, `100%`: the label budget every Overview usage tier
-/// is sized for. A longer label (`73.42%`) widens its column by the excess.
-pub(super) const PCT_LABEL_BUDGET: usize = 4;
-const BAR_CELLS: usize = 10;
-/// The bar's fill-cell floor: a column too narrow for it sheds the bar whole,
-/// brackets included, rather than squeezing the reading.
-const BAR_FLOOR: usize = 5;
-/// What the full bar block leaves its reset countdown before it renders one:
-/// ` (4h 59m)`, the widest 5h countdown.
-const RESET_ROOM: usize = 9;
-
-/// Cells a bar-tier column gives its bar once the reading's `label_w` and the
-/// bracket-and-gap chrome are paid: the one rail the dash and the reading span
-/// both right-align to. `bar_grow` raises the bar's cell ceiling for a column
-/// widened by that many cells, so the bar takes the whole widening.
-fn rail_cells(width: usize, label_w: usize, bar_grow: usize) -> usize {
-    width.saturating_sub(3 + label_w).min(BAR_CELLS + bar_grow)
-}
-
-/// Whether a cell of `width` cells holds the bar block (`[`, at least
-/// [`BAR_FLOOR`] cells, `]`) beside a `label_w`-cell reading; a narrower cell
-/// draws its reading alone. The Overview fill reads the same predicate to tell
-/// whether a usage column draws a bar at its laid-out width.
-pub(super) fn bar_fits(width: usize, label_w: usize) -> bool {
-    width >= BAR_FLOOR + 3 + label_w
-}
-
-/// Cells a bar-tier column leaves for its reset suffix past the bar block:
-/// the one budget the suffix's fit check reads, whatever the fill adds to the
-/// bar (`bar_grow` is paid back out, so the suffix keeps its room).
-pub(super) fn reset_room(width: usize, label_w: usize, bar_grow: usize) -> usize {
-    width.saturating_sub(BAR_CELLS + bar_grow + 3 + label_w)
-}
-
-/// A window's reading as the bracketed bar prints it, so a column can size its
-/// label width off the same text its rows render.
-pub(super) fn window_label(window: &UsageWindow) -> String {
-    format_pct(window.utilization.clamp(0.0, 100.0))
-}
-
-/// Overview accounts rows only: `[███░░░]` with dim brackets around the bar.
-/// Brackets render in `dim`; filled/empty cells keep their semantic util color,
-/// unless `stale` is set — a past-reset window's fill + `%` fade to
-/// `theme::faint()` instead, since the reading is frozen pre-reset. A param
-/// rather than a post-render pass (cf. `overview.rs`'s disabled-row `flatten`
-/// closure) so staleness reaches every caller uniformly.
-/// `reset_style` colors the trailing ` (reset)` countdown (wide layout only) —
-/// pass the drain hue for a live window, `None` to keep it faint.
-/// All other bar sites use [`bar_string_with_cells`] directly (no brackets).
-/// `label_w` is the widest label the caller's column renders: the reading is
-/// left-padded to it so a column's `%` signs align. `prefix_cells` is a
-/// left-hand prefix the caller renders OUTSIDE this call (e.g. the overview's
-/// `30d ` monthly label): the bar sheds that many cells so the whole cell
-/// still fits the column and the `%` stays on the shared rail. `bar_grow` is
-/// how many cells the caller widened the column by past its bar tier: the bar
-/// takes them all, so the reset countdown keeps the room it had. `clip` lets
-/// a filled row's reset suffix render cut at a grapheme boundary from any
-/// room the fill restores, the laid-out [`RESET_ROOM`] floor included;
-/// laid-out rows keep the whole-or-bare fallback.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn window_summary_spans_bracketed(
-    window: Option<&UsageWindow>,
-    width: usize,
-    label_w: usize,
-    include_bar: bool,
-    reset_style: Option<Style>,
-    fmt: ResetFmt,
-    stale: bool,
-    prefix_cells: usize,
-    bar_grow: usize,
-    clip: bool,
-) -> Vec<Span<'static>> {
-    bracketed_spans(
-        window,
-        width,
-        label_w,
-        include_bar,
-        reset_style,
-        fmt,
-        stale,
-        now_epoch_secs(),
-        prefix_cells,
-        bar_grow,
-        clip,
-    )
-}
-
-/// [`window_summary_spans_bracketed`] for a lone cell (the label is its own
-/// column) against a caller-supplied clock, so a test can pin the fixture and
-/// the render to one instant.
-#[cfg(test)]
-pub(crate) fn window_summary_spans_bracketed_at(
-    window: Option<&UsageWindow>,
-    width: usize,
-    include_bar: bool,
-    reset_style: Option<Style>,
-    fmt: ResetFmt,
-    stale: bool,
-    now: i64,
-) -> Vec<Span<'static>> {
-    bracketed_spans(
-        window,
-        width,
-        0,
-        include_bar,
-        reset_style,
-        fmt,
-        stale,
-        now,
-        0,
-        0,
-        false,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn bracketed_spans(
-    window: Option<&UsageWindow>,
-    width: usize,
-    label_w: usize,
-    include_bar: bool,
-    reset_style: Option<Style>,
-    fmt: ResetFmt,
-    stale: bool,
-    now: i64,
-    prefix_cells: usize,
-    bar_grow: usize,
-    clip: bool,
-) -> Vec<Span<'static>> {
-    // `[` + cells + `]` + ` ` + label: whether the bar's floor fits beside a
-    // label `label_w` wide.
-    let fits = |label_w: usize| include_bar && bar_fits(width, label_w);
-    let Some(window) = window else {
-        // The dash sits on the reading rail: right-aligned to the reading
-        // span's width, so its right edge meets the readings' at every tier
-        // (the bar cells, brackets and gap included).
-        let dash = if fits(label_w) {
-            format!(
-                "{NO_DATA:>right$}",
-                right = 3 + rail_cells(width, label_w, bar_grow) + label_w
-            )
-        } else {
-            format!("{NO_DATA:>label_w$}")
-        };
-        return vec![Span::styled(dash, theme::faint())];
-    };
-    let bracket = theme::dim();
-    let pct = window.utilization.clamp(0.0, 100.0);
-    let label = window_label(window);
-    let label_w = label_w.max(label.len());
-    let fill_style = if stale {
-        theme::faint()
-    } else {
-        Style::default().fg(theme::util_color(pct))
-    };
-    // The label is the reading, so the reset countdown and then the bar cells
-    // give way before it is ever cut.
-    if !fits(label_w) {
-        return vec![Span::styled(format!("{label:>label_w$}"), fill_style)];
-    }
-    let cells = rail_cells(width, label_w, bar_grow).saturating_sub(prefix_cells);
-    let mut spans = vec![
-        Span::styled("[", bracket),
-        Span::styled(bar_string_with_cells(pct, cells), fill_style),
-        Span::styled("]", bracket),
-        Span::styled(format!(" {label:>label_w$}"), fill_style),
-    ];
-    let room = reset_room(width, label_w, bar_grow);
-    // A filled row's suffix is clipped to its room, so any restored room
-    // shows it; the laid-out gate only keeps a wide whole countdown from
-    // crowding the bar.
-    if (clip || room >= RESET_ROOM)
-        && let Some(secs) = reset_in_secs_at(window, now)
-    {
-        let style = reset_style.unwrap_or_else(theme::faint);
-        spans.extend(reset_suffix_spans(secs, fmt, room, style, clip));
-    }
-    spans
-}
-
 /// True when the window's stored reset instant has already passed, so its
 /// utilization is a stale pre-reset reading awaiting the next fetch. A window
 /// with no reset stamp (e.g. extra credits) is never past-reset.
@@ -474,7 +227,7 @@ impl ResetFmt {
 pub(super) fn reset_phrase(secs: i64, fmt: ResetFmt) -> String {
     phrase_text(
         &humanize_duration(secs),
-        clock_half(secs, fmt, Day::Qualify).as_deref(),
+        clock_half(secs, fmt).as_deref(),
         fmt.display,
     )
 }
@@ -483,7 +236,7 @@ pub(super) fn reset_phrase(secs: i64, fmt: ResetFmt) -> String {
 pub(super) fn reset_pill(secs: i64, fmt: ResetFmt) -> String {
     pill_text(
         &humanize_duration(secs),
-        clock_half(secs, fmt, Day::Qualify).as_deref(),
+        clock_half(secs, fmt).as_deref(),
         fmt.display,
     )
 }
@@ -494,33 +247,9 @@ pub(super) fn reset_pill(secs: i64, fmt: ResetFmt) -> String {
 pub(super) fn reset_resume(secs: i64, fmt: ResetFmt) -> String {
     resume_text(
         &humanize_duration(secs),
-        clock_half(secs, fmt, Day::Qualify).as_deref(),
+        clock_half(secs, fmt).as_deref(),
         fmt.display,
     )
-}
-
-/// Overview reset column: `40m` / `21:20` / `40m · 21:20`. `both` drops the day
-/// qualifier because the countdown sits right beside the stamp and already
-/// carries the day — keeping it would cost 4-9 cells in the tightest column on
-/// screen and push every 7d reset back to a bare countdown.
-pub(super) fn reset_column(secs: i64, fmt: ResetFmt) -> String {
-    let day = match fmt.display {
-        ResetDisplay::Clock => Day::Qualify,
-        _ => Day::TimeOnly,
-    };
-    column_text(
-        &humanize_duration(secs),
-        clock_half(secs, fmt, day).as_deref(),
-        fmt.display,
-    )
-}
-
-/// Whether a stamp names the day it falls on, or renders bare because something
-/// beside it already answers that.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Day {
-    Qualify,
-    TimeOnly,
 }
 
 // The three compositions are pure over an already-resolved clock half, so each
@@ -554,104 +283,6 @@ fn resume_text(rel: &str, at: Option<&str>, display: ResetDisplay) -> String {
     }
 }
 
-/// The overview caller wraps this in parens, so the two halves join on `·`
-/// rather than nesting a second pair.
-fn column_text(rel: &str, at: Option<&str>, display: ResetDisplay) -> String {
-    match at {
-        None => rel.to_string(),
-        Some(at) if display == ResetDisplay::Clock => at.to_string(),
-        Some(at) => format!("{rel} · {at}"),
-    }
-}
-
-/// The overview column's ` (…)` suffix, fitted to the `room` the bar block
-/// leaves in the column. A stamp too wide for it degrades to the bare countdown
-/// rather than overflowing the row — the countdown itself is never fit-checked,
-/// so the stock relative form renders exactly as it did before the setting
-/// existed. With `clip` (a filled row restoring the room one cell at a time)
-/// the stamp renders cut at a grapheme boundary instead, so the wall-clock
-/// time shows as it grows rather than popping in whole.
-fn reset_suffix(secs: i64, fmt: ResetFmt, room: usize, clip: bool) -> String {
-    let bare = format!(" ({})", humanize_duration(secs));
-    // Under `relative` this equals `bare`, so the fit check only ever strips a
-    // clock — the stock form renders exactly as it did before the setting
-    // existed, at every width.
-    let full = format!(" ({})", reset_column(secs, fmt));
-    if full.chars().count() <= room {
-        full
-    } else if clip {
-        prefix_in_cells(&full, room).0
-    } else {
-        bare
-    }
-}
-
-/// [`reset_suffix`] as styled spans, keeping the `·` that joins a countdown to
-/// its stamp neutral. Only `both` mode produces one; every other shape (bare
-/// countdown, clock-only) has no separator and lands as a single span.
-fn reset_suffix_spans(
-    secs: i64,
-    fmt: ResetFmt,
-    room: usize,
-    style: Style,
-    clip: bool,
-) -> Vec<Span<'static>> {
-    let suffix = reset_suffix(secs, fmt, room, clip);
-    match suffix.split_once(" · ") {
-        Some((pre, post)) => vec![
-            Span::styled(pre.to_string(), style),
-            Span::raw(" · "),
-            Span::styled(post.to_string(), style),
-        ],
-        None => vec![Span::styled(suffix, style)],
-    }
-}
-
-/// Widest wall-clock time `clock_text` draws, by notation: `12:59pm` (a
-/// two-digit hour in 12-hour notation), `21:59` in 24-hour.
-fn clock_worst(fmt: ClockFormat) -> usize {
-    match fmt {
-        ClockFormat::H24 => 5,
-        ClockFormat::H12 => 7,
-    }
-}
-
-/// Widest day qualifier `clock_text` puts before its time: `wed ` inside the
-/// next six days, `sep 30, ` beyond them (a month, a two-digit day, the
-/// comma).
-const WEEKDAY_QUALIFIER: usize = 4;
-const DATE_QUALIFIER: usize = 8;
-
-/// Widest countdown `humanize_duration` draws inside each Overview window:
-/// `4h 59m` in the 5h window, `23h 59m` in the 7d one.
-const FIVE_COUNTDOWN: usize = 6;
-const SEVEN_COUNTDOWN: usize = 7;
-
-/// The widest ` (…)` reset suffix the Overview draws in each usage column, 5h
-/// first, in `fmt`'s display mode: the countdown's widest two-unit form beside
-/// the clock half's own worst case. A column reserves this room once past the
-/// layout width, so a countdown ticking shorter leaves blank cells after its
-/// stamp instead of moving the table.
-pub(super) fn reset_suffix_worst(fmt: ResetFmt) -> (usize, usize) {
-    let clock = clock_worst(fmt.clock);
-    let (five, seven) = match fmt.display {
-        ResetDisplay::Relative => (FIVE_COUNTDOWN, SEVEN_COUNTDOWN),
-        ResetDisplay::Both => (
-            // The countdown, its ` · ` and the day-less stamp.
-            FIVE_COUNTDOWN + 3 + clock,
-            SEVEN_COUNTDOWN + 3 + clock,
-        ),
-        // A 5h reset crosses at most one local midnight, so its stamp carries
-        // a weekday at most; the 7d window reaches the date form.
-        ResetDisplay::Clock => (
-            FIVE_COUNTDOWN.max(WEEKDAY_QUALIFIER + clock),
-            SEVEN_COUNTDOWN.max(DATE_QUALIFIER + clock),
-        ),
-    };
-    // The ` (` and `)` `reset_suffix` wraps around it.
-    (five + 3, seven + 3)
-}
-
 /// The wall-clock half of a reset stamp, or `None` when the operator didn't ask
 /// for one, the reset is already overdue, or the instant can't be resolved.
 /// Every surface falls back to the countdown on `None`, so a stamp that would
@@ -660,9 +291,9 @@ pub(super) fn reset_suffix_worst(fmt: ResetFmt) -> (usize, usize) {
 /// The overdue gate is why no surface can promise `resets at 17:42` at 19:42:
 /// `/usage` data outlives its window whenever a fetch fails, and the countdown
 /// already reads `now` there.
-fn clock_half(secs: i64, fmt: ResetFmt, day: Day) -> Option<String> {
+fn clock_half(secs: i64, fmt: ResetFmt) -> Option<String> {
     (fmt.shows_clock() && secs > 0)
-        .then(|| local_clock(secs, fmt.clock, day))
+        .then(|| local_clock(secs, fmt.clock))
         .flatten()
 }
 
@@ -670,10 +301,10 @@ fn clock_half(secs: i64, fmt: ResetFmt, day: Day) -> Option<String> {
 /// zone. Thin by design: the zone lookup lives here, the rendering rules live in
 /// the pure [`clock_text`]. Re-reading the clock costs sub-millisecond drift
 /// against the `now` the caller derived `secs` from, which can't move a minute.
-fn local_clock(secs: i64, fmt: ClockFormat, day: Day) -> Option<String> {
+fn local_clock(secs: i64, fmt: ClockFormat) -> Option<String> {
     let now = now_epoch_secs();
     let target = local_naive(now.checked_add(secs)?)?;
-    Some(clock_text(target, local_naive(now)?, fmt, day))
+    Some(clock_text(target, local_naive(now)?, fmt))
 }
 
 fn local_naive(epoch: i64) -> Option<NaiveDateTime> {
@@ -686,10 +317,10 @@ fn local_naive(epoch: i64) -> Option<NaiveDateTime> {
 
 /// `21:20` on today's local date, `wed 21:20` inside the next six days,
 /// `jun 27, 21:20` beyond that. The day qualifier is what makes a 7d window's
-/// reset readable — a bare clock three days out doesn't say which day — so only
-/// a caller with a countdown beside it passes [`Day::TimeOnly`]. Day 7 takes the
-/// date because a weekday that far out collides with today's own name.
-fn clock_text(target: NaiveDateTime, now: NaiveDateTime, fmt: ClockFormat, day: Day) -> String {
+/// reset readable — a bare clock three days out doesn't say which day. Day 7
+/// takes the date because a weekday that far out collides with today's own
+/// name.
+fn clock_text(target: NaiveDateTime, now: NaiveDateTime, fmt: ClockFormat) -> String {
     let time = match fmt {
         ClockFormat::H24 => format!("{:02}:{:02}", target.hour(), target.minute()),
         ClockFormat::H12 => {
@@ -698,9 +329,6 @@ fn clock_text(target: NaiveDateTime, now: NaiveDateTime, fmt: ClockFormat, day: 
             format!("{hour}:{:02}{meridiem}", target.minute())
         }
     };
-    if day == Day::TimeOnly {
-        return time;
-    }
     match (target.date() - now.date()).num_days() {
         0 => time,
         1..=6 => format!("{} {time}", weekday_label(target.weekday())),

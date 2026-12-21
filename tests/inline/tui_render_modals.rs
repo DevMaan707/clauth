@@ -988,7 +988,7 @@ fn a_help_modal_that_fits_renders_without_a_scrollbar() {
 
     let _tier = crate::testutil::TierSandbox::new(crate::tui::theme::Tier::Full);
     let app = empty_app(Tab::Overview);
-    let mut term = Terminal::new(TestBackend::new(130, 64)).unwrap();
+    let mut term = Terminal::new(TestBackend::new(130, 72)).unwrap();
     term.draw(|f| draw_help(f, f.area(), &app)).unwrap();
     let rows = crate::testutil::buffer_rows(term.backend().buffer());
     let (left, right) = rows
@@ -1007,7 +1007,7 @@ fn a_help_modal_that_fits_renders_without_a_scrollbar() {
     assert_eq!(
         app.help_max_scroll.get(),
         0,
-        "the whole modal fits at 64 rows"
+        "the whole modal fits at 72 rows"
     );
     assert!(
         rows.iter().all(|r| !r.contains('\u{250a}')),
@@ -1115,7 +1115,7 @@ fn the_help_modal_legend_names_every_marker_and_its_hue() {
 
     let _tier = crate::testutil::TierSandbox::new(crate::tui::theme::Tier::Full);
     let app = empty_app(Tab::Overview);
-    let mut term = Terminal::new(TestBackend::new(130, 64)).unwrap();
+    let mut term = Terminal::new(TestBackend::new(130, 72)).unwrap();
     term.draw(|f| draw_help(f, f.area(), &app)).unwrap();
     let buf = term.backend().buffer().clone();
     let rows = crate::testutil::buffer_rows(&buf);
@@ -1141,13 +1141,19 @@ fn the_help_modal_legend_names_every_marker_and_its_hue() {
     // The section header, its blank, and one row per mark, the mark before a
     // name over two rows.
     assert_eq!(
-        rows[head..head + 28].iter().map(slice).collect::<Vec<_>>(),
+        rows[head..head + 31].iter().map(slice).collect::<Vec<_>>(),
         vec![
             "│  GLYPHS                                                                 │"
                 .to_string(),
             "│                                                                         │"
                 .to_string(),
-            "│    ✻                   active claude account                            │"
+            "│    ◆                   the account feeding now                          │"
+                .to_string(),
+            "│    │                   the feed line: the chain in switch order         │"
+                .to_string(),
+            "│    ╳                   a chain member that cannot feed                  │"
+                .to_string(),
+            "│    ╎                   a window's switch line                           │"
                 .to_string(),
             "│    ⏣                   active codex account                             │"
                 .to_string(),
@@ -1191,7 +1197,7 @@ fn the_help_modal_legend_names_every_marker_and_its_hue() {
                 .to_string(),
             "│    ⋯                   stale data                                       │"
                 .to_string(),
-            "│    ◆                   can't read usage                                 │"
+            "│    ?                   can't read usage                                 │"
                 .to_string(),
             "│    f                   has a fix                                        │"
                 .to_string(),
@@ -1207,8 +1213,11 @@ fn the_help_modal_legend_names_every_marker_and_its_hue() {
     // and an organization's refusal share the danger `⊖`), and `⊘` once more
     // for the Overview's mark before a name; `×` keeps one color for all four
     // of its senses.
-    let expected: [Color; 23] = [
+    let expected: [Color; 26] = [
         crate::tui::theme::accent_2_color(),
+        crate::tui::theme::muted_color(),
+        crate::tui::theme::spent_color(),
+        crate::tui::theme::secondary_color(),
         crate::tui::theme::accent_2_color(),
         crate::tui::theme::accent_2_color(),
         crate::tui::theme::text_dim_color(),
@@ -1237,7 +1246,7 @@ fn the_help_modal_legend_names_every_marker_and_its_hue() {
     // after it.
     let glyph_x = left + 5;
     let stride = buf.area.width as usize;
-    let mark_rows: Vec<usize> = (head + 2..head + 27)
+    let mark_rows: Vec<usize> = (head + 2..head + 30)
         .filter(|&y| {
             buf.content[y * stride + glyph_x].symbol() != " "
                 && buf.content[y * stride + glyph_x + 1].symbol() == " "
@@ -1751,7 +1760,7 @@ fn the_usage_help_global_section_shadows_r_and_n_per_row() {
     };
 
     let global_section = |app: &App| -> Vec<String> {
-        let mut term = Terminal::new(TestBackend::new(130, 64)).unwrap();
+        let mut term = Terminal::new(TestBackend::new(130, 72)).unwrap();
         term.draw(|f| draw_help(f, f.area(), app)).unwrap();
         let rows = crate::testutil::buffer_rows(term.backend().buffer());
         let inner: Vec<String> = rows
@@ -2839,7 +2848,7 @@ fn selectors_and_modals_page_by_hand_pinned_cursors() {
         })
         .collect();
 
-    // Tokens models selector: 25 single-line rows at 80x24, page = 17.
+    // Tokens models selector: 25 single-line rows at 80x22, page = 17.
     let mut app = app_on(Tab::Tokens, vec![]);
     app.token_stats = Some(TokenStats {
         models: (0..25)
@@ -2852,12 +2861,12 @@ fn selectors_and_modals_page_by_hand_pinned_cursors() {
         ..Default::default()
     });
     app.token_view = TokenView::Models;
-    let mut term = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let mut term = Terminal::new(TestBackend::new(80, 22)).unwrap();
     term.draw(|f| crate::tui::render::draw(f, &app)).unwrap();
     handle_key(&mut app, crate::testutil::key(KeyCode::PageDown));
     assert_eq!(app.token_model_cursor, 17, "tokens page");
 
-    // Chain selector: 25 members + `+ add` = 26 rows at 80x24, page = 17.
+    // Chain selector: 25 members + `+ add` = 26 rows at 80x22, page = 17.
     let mut app = app_on(Tab::Fallback, profiles.clone());
     app.config().state.fallback_chain = profiles.iter().map(|p| p.name.clone()).collect();
     term.draw(|f| crate::tui::render::draw(f, &app)).unwrap();
@@ -4195,7 +4204,7 @@ fn the_help_global_section_names_the_switch_keys() {
     let _home = crate::testutil::HomeSandbox::new();
     let _tier = crate::testutil::TierSandbox::new(crate::tui::theme::Tier::Full);
     let app = empty_app(Tab::Overview);
-    let mut term = Terminal::new(TestBackend::new(130, 64)).unwrap();
+    let mut term = Terminal::new(TestBackend::new(130, 72)).unwrap();
     term.draw(|f| draw_help(f, f.area(), &app)).unwrap();
     let rows = crate::testutil::buffer_rows(term.backend().buffer());
     let inner: Vec<String> = rows
@@ -5467,6 +5476,10 @@ fn the_help_modal_wraps_long_rows_at_the_common_width() {
     let want: Vec<String> = [
         "╭─ KEYS ───────────────────────────────────────╮",
         "│                                              │",
+        "ABOUT",
+        "│  ▝▜██████▀                                 ┃ │",
+        "│   ▝▝   ▝▝                                  ┃ │",
+        "│                                            ┃ │",
         "│  THIS MODAL                                ┃ │",
         "│                                            ┃ │",
         "│    ↑ ↓                 scroll              ┃ │",
@@ -5499,31 +5512,35 @@ fn the_help_modal_wraps_long_rows_at_the_common_width() {
         "│                                            ┃ │",
         "│  GLYPHS                                    ┃ │",
         "│                                            ┃ │",
-        "│    ✻                   active claude       ┃ │",
-        "│  account                                   ┃ │",
-        "│    ⏣                   active codex account┃ │",
-        "│    ⥋                   active, via shunt   ┃ │",
-        "│    ⇄                   a live session here ┃ │",
-        "│  follows the fallback chain                ┃ │",
-        "│    ⊘                   before a name: setup┃ │",
-        "│  token expired,                            ┃ │",
-        "│                        mis-filled or       ┃ │",
-        "│  refused                                   ┃ │",
-        "│    ↲                   the chain switches  ┊ │",
-        "│  to this account next                      ┊ │",
-        "│    ⊖                   disabled            ┊ │",
-        "│    ⊖                   canceled            ┊ │",
-        "│    ⊖                   org refused         ┊ │",
-        "│    ×                   auth broken         ┊ │",
-        "│    ×                   key rejected        ┊ │",
-        "│    ×                   token rejected      ┊ │",
-        "│    ×                   logged out          ┊ │",
-        "│    ⊘                   weekly spent        ┊ │",
+        "│    ◆                   the account feeding ┊ │",
+        "│  now                                       ┊ │",
+        "│    │                   the feed line: the  ┊ │",
+        "│  chain in switch order                     ┊ │",
+        "│    ╳                   a chain member that ┊ │",
+        "│  cannot feed                               ┊ │",
+        "│    ╎                   a window's switch   ┊ │",
+        "│  line                                      ┊ │",
+        "│    ⏣                   active codex account┊ │",
+        "│    ⥋                   active, via shunt   ┊ │",
+        "│    ⇄                   a live session here ┊ │",
+        "│  follows the fallback chain                ┊ │",
+        "│    ⊘                   before a name: setup┊ │",
+        "│  token expired,                            ┊ │",
+        "│                        mis-filled or       ┊ │",
+        "│  refused                                   ┊ │",
         "│                                              │",
         "╰──────────────────────────────────────────────╯",
     ]
     .into_iter()
-    .map(|s| s.to_string())
+    .map(|s| {
+        // The about row names the version, which moves with every release.
+        if s == "ABOUT" {
+            let about = format!("   ▐▛███▛█   clauth v{}", super::super::header::VERSION);
+            format!("│{about:<44}┃ │")
+        } else {
+            s.to_string()
+        }
+    })
     .collect();
     assert_eq!(sliced, want, "the wrapped help modal at 80×60");
 }

@@ -2315,10 +2315,9 @@ fn the_save_cue_names_the_row_and_survives_the_floor() {
     }
 
     fn check(app: &App, name: &str, w: u16, tier: crate::tui::theme::Tier) {
-        let fill = match tier {
-            crate::tui::theme::Tier::Full => ratatui::style::Color::Rgb(30, 30, 46),
-            crate::tui::theme::Tier::Compatible => ratatui::style::Color::Reset,
-        };
+        // Both tiers leave the terminal's own background under the footer.
+        let _ = tier;
+        let fill = ratatui::style::Color::Reset;
         let (row, cells) = footer_at(app, w, 24);
         let expected = format!(" i saving {name}\u{2026} · \u{2303}c \u{2303}c quit now");
         assert_eq!(row.trim_end(), expected, "whole row at {w}, got {row:?}");
@@ -3156,7 +3155,7 @@ fn the_overview_footer_hints_reorder_only_with_a_neighbour_to_swap() {
     );
     assert_eq!(
         settled_footer(&app, 80, 24),
-        "←→ tabs   ⇧↑↓ reorder   e edit   a actions   c harness   ? help   q quit"
+        "←→ tabs   ↵ switch   ⇧↑↓ reorder   e edit   a actions   ? help   q quit"
     );
 }
 
@@ -3179,7 +3178,7 @@ fn the_overview_footer_with_a_row_names_the_edit_key() {
     );
     assert_eq!(
         settled_footer(&app, 80, 24),
-        "←→ tabs   e edit   a actions   c harness   ? help   q quit"
+        "←→ tabs   ↵ switch   e edit   a actions   c harness   ? help   q quit"
     );
 }
 
@@ -3204,12 +3203,12 @@ fn the_overview_footer_counts_the_rows_the_reorder_reaches() {
     };
     assert_eq!(
         footer(&["p1"]),
-        "←→ tabs   e edit   a actions   c harness   ? help   q quit",
+        "←→ tabs   ↵ switch   e edit   a actions   c harness   ? help   q quit",
         "one shown row beside a disabled account"
     );
     assert_eq!(
         footer(&["p1", "p2"]),
-        "←→ tabs   ⇧↑↓ reorder   e edit   a actions   c harness   ? help   q quit",
+        "←→ tabs   ↵ switch   ⇧↑↓ reorder   e edit   a actions   ? help   q quit",
         "two shown rows beside a disabled account"
     );
 }

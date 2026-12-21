@@ -139,66 +139,34 @@ fn nearest_index_matches_the_grayscale_surfaces() {
     assert_eq!(super::nearest_index((23, 23, 34)), 234);
 }
 
-/// Claude Code's working-line mark: six frames, eased by
-/// `round((1 - cos(2πT/2000)) / 2 · 5)` over a 2 s period, T snapped down to
-/// 64 ms. Expected frames worked by hand from that formula.
-#[test]
-fn the_active_claude_frame_follows_the_eased_two_second_cycle() {
-    let frame = |ms| super::active_claude_frame(ms, false);
-    // T=0: (1-1)/2*5 = 0.
-    assert_eq!(frame(0), "·");
-    // T=63 snaps to 0.
-    assert_eq!(frame(63), "·");
-    // T=250 snaps DOWN to 192: cos(2π·0.096) = 0.823 -> 0.44 -> 0. An unsnapped
-    // or nearest-snapped T lands on index 1 instead, so this pins the direction.
-    assert_eq!(frame(250), "·");
-    // T=640: cos(2π·0.32) = -0.426 -> 3.56 -> 4.
-    assert_eq!(frame(640), "✻");
-    // T=1000 snaps to 960: cos(2π·0.48) = -0.992 -> 4.98 -> 5.
-    assert_eq!(frame(1000), "✽");
-    // T=1216: cos(2π·0.608) = -0.780 -> 4.45 -> 4, on the way back.
-    assert_eq!(frame(1216), "✻");
-    // T=448: cos(2π·0.224) = 0.163 -> 2.09 -> 2, the default terminals' ASCII frame.
-    assert_eq!(frame(448), "*");
-    // T=2000 wraps to the cycle start.
-    assert_eq!(frame(2000), "·");
-    // xterm-ghostty draws its own array: `✳` in place of `*`, `✻` twice at the end.
-    assert_eq!(super::active_claude_frame(448, true), "✳");
-    assert_eq!(super::active_claude_frame(1000, true), "✻");
-}
-
 /// The startup detection reads through `env`, the only seam it has to the
-/// process environment; each case is `(env pairs, tier, ghostty marks)`.
+/// process environment; each case is `(env pairs, tier)`.
 #[test]
 fn term_dumb_and_no_color_leave_the_detected_tier_alone() {
     use super::Tier::{Compatible, Full};
-    type Case<'a> = (&'a [(&'a str, &'a str)], super::Tier, bool);
+    type Case<'a> = (&'a [(&'a str, &'a str)], super::Tier);
     let cases: [Case; 9] = [
         // Controls: the inputs detection does read.
-        (&[], Compatible, false),
-        (&[("COLORTERM", "truecolor")], Full, false),
-        (&[("COLORTERM", "TrueColor")], Full, false),
-        (&[("TERM", "xterm-ghostty")], Compatible, true),
+        (&[], Compatible),
+        (&[("COLORTERM", "truecolor")], Full),
+        (&[("COLORTERM", "TrueColor")], Full),
+        (&[("TERM", "xterm-ghostty")], Compatible),
         // `TERM=dumb` picks what its `COLORTERM` picks, nothing of its own.
-        (&[("TERM", "dumb")], Compatible, false),
-        (&[("TERM", "dumb"), ("COLORTERM", "truecolor")], Full, false),
-        (&[("TERM", "dumb"), ("COLORTERM", "24bit")], Full, false),
+        (&[("TERM", "dumb")], Compatible),
+        (&[("TERM", "dumb"), ("COLORTERM", "truecolor")], Full),
+        (&[("TERM", "dumb"), ("COLORTERM", "24bit")], Full),
         // `NO_COLOR` is the terminal library's to honour, never a tier.
-        (&[("NO_COLOR", "1")], Compatible, false),
-        (
-            &[("NO_COLOR", "1"), ("COLORTERM", "truecolor")],
-            Full,
-            false,
-        ),
+        (&[("NO_COLOR", "1")], Compatible),
+        (&[("NO_COLOR", "1"), ("COLORTERM", "truecolor")], Full),
     ];
-    for (pairs, tier, ghostty) in cases {
+    for (pairs, tier) in cases {
         let env = |key: &str| {
             pairs
                 .iter()
                 .find(|(k, _)| *k == key)
                 .map(|(_, v)| (*v).to_string())
         };
-        assert_eq!(super::detect_with(env), (tier, ghostty), "{pairs:?}");
+        assert_eq!(super::detect_with(env), tier, "{pairs:?}");
     }
 }
 
@@ -601,69 +569,45 @@ fn no_mark_glyph_is_spelled_in_a_render_file() {
     );
 }
 
-/// The reviewed provider palette: Anthropic's crest is `ACCENT_2`, Codex's the
-/// neutral `TEXT` glint, z.ai's a dark sweep below `TEXT_DIM`, the rest each
-/// provider's own color.
+/// The fuel panel's tokens: grey 245 and 240, the clay accent and the
+/// toned-down red, each at its xterm-256 index on the compatible tier and its
+/// truecolor value on the full tier.
 #[test]
-fn each_provider_crest_is_its_reviewed_color() {
-    use super::{CrestProvider as P, crest_rgb};
-    let expected = [
-        (P::Anthropic, (217, 119, 87)),
-        (P::DeepSeek, (0x67, 0x99, 0xFE)),
-        (P::Zai, (0x8A, 0x90, 0xA6)),
-        (P::Alibaba, (0xFF, 0x6A, 0x00)),
-        (P::OpenRouter, (0xC8, 0xFF, 0x00)),
-        (P::MiniMax, (0xFF, 0x51, 0x51)),
-        (P::Codex, (205, 214, 244)),
-    ];
-    assert_eq!(
-        expected.len(),
-        P::ALL.len(),
-        "every provider has a pinned crest"
-    );
-    for (provider, rgb) in expected {
-        assert_eq!(crest_rgb(provider), rgb, "{provider:?}'s crest");
-    }
-}
-
-/// WCAG 2.x relative luminance of an sRGB triple.
-fn luminance((r, g, b): (u8, u8, u8)) -> f64 {
-    let lin = |c: u8| {
-        let c = f64::from(c) / 255.0;
-        if c <= 0.04045 {
-            c / 12.92
-        } else {
-            ((c + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
-}
-
-fn contrast(a: (u8, u8, u8), b: (u8, u8, u8)) -> f64 {
-    let (la, lb) = (luminance(a), luminance(b));
-    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
-}
-
-/// Every crest differs from the `TEXT_DIM` base it rides and holds 4.5:1
-/// against both `BG` (30, 30, 46) and `BG_HOVER` (40, 40, 56), the backgrounds
-/// a type cell sits on.
-#[test]
-fn every_provider_crest_clears_the_contrast_floor() {
-    use super::{CrestProvider, crest_rgb};
-    assert!(
-        contrast((255, 255, 255), (0, 0, 0)) > 20.9,
-        "control: the formula gives white on black its 21:1"
-    );
-    for provider in CrestProvider::ALL {
-        let rgb = crest_rgb(provider);
-        assert_ne!(
-            rgb,
-            (166, 173, 200),
-            "{provider:?}'s crest differs from TEXT_DIM"
+fn the_fuel_panel_tokens_pick_their_tier() {
+    use super::{Tier, feed, muted_color, primary, secondary_color, spent_color, surface_fill};
+    for (tier, want) in [
+        (
+            Tier::Full,
+            [
+                Color::Rgb(138, 138, 138),
+                Color::Rgb(88, 88, 88),
+                Color::Rgb(217, 119, 87),
+                Color::Rgb(196, 85, 77),
+            ],
+        ),
+        (
+            Tier::Compatible,
+            [
+                Color::Indexed(245),
+                Color::Indexed(240),
+                Color::Indexed(173),
+                Color::Indexed(167),
+            ],
+        ),
+    ] {
+        let _tier = crate::testutil::TierSandbox::new(tier);
+        let got = [
+            secondary_color(),
+            muted_color(),
+            feed().fg.expect("clay"),
+            spent_color(),
+        ];
+        assert_eq!(got, want, "{tier:?}");
+        assert_eq!(
+            primary().fg,
+            Some(Color::Reset),
+            "primary is the terminal's own"
         );
-        for (bg_name, bg) in [("BG", (30, 30, 46)), ("BG_HOVER", (40, 40, 56))] {
-            let ratio = contrast(rgb, bg);
-            assert!(ratio >= 4.5, "{provider:?} on {bg_name}: {ratio:.3}:1");
-        }
+        assert_eq!(surface_fill(), Color::Reset, "no painted surface");
     }
 }

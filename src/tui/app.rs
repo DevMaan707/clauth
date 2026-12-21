@@ -5745,8 +5745,8 @@ impl HarnessFilter {
     pub(crate) fn shows_shunt(self) -> bool {
         matches!(self, HarnessFilter::All | HarnessFilter::Shunt)
     }
-    /// Harness name for the accounts panel's left meta slot; `None` while both
-    /// harnesses show, so the unfiltered panel renders no left slot.
+    /// The harness the filter narrows to, for the header's tab name; `None`
+    /// while every harness shows.
     pub(crate) fn label_name(self) -> Option<&'static str> {
         match self {
             HarnessFilter::All => None,
@@ -5767,17 +5767,6 @@ pub(crate) enum ShuntPool {
     Absent,
     NotRead(String),
     Read(Vec<crate::gateway_admin::PoolProvider>),
-}
-
-impl ShuntPool {
-    /// The number of pool rows (one per provider-account pair), for the
-    /// accounts panel's title-right meta. Zero under `Absent` and `NotRead`.
-    pub(crate) fn row_count(&self) -> usize {
-        match self {
-            ShuntPool::Read(providers) => providers.iter().map(|p| p.accounts.len()).sum(),
-            _ => 0,
-        }
-    }
 }
 
 /// One codex account as the Overview renders it — name, plan, the two windows
@@ -6170,18 +6159,9 @@ impl MascotSeen {
     }
 }
 
-/// The one mascot slot's concrete type, named here alone: the slot field,
-/// the header's size read and the row floor below all follow it, so swapping
-/// the mascot is a one-site edit.
+/// The one mascot slot's concrete type, named here alone: the slot field
+/// follows it, so swapping the mascot is a one-site edit.
 type SlotMascot = clawd::Clawd;
-
-/// The art header's info column needs a row for the brand, one for the
-/// status line and one for the tabs: a mascot shorter than three rows cannot
-/// carry them, so the slot mascot's height floors at three.
-const _: () = assert!(
-    <SlotMascot as mascot::Mascot>::SIZE.1 >= 3,
-    "the mascot must stand at least 3 rows tall to carry the header's info column"
-);
 
 #[expect(
     clippy::struct_excessive_bools,
@@ -6446,7 +6426,7 @@ pub(crate) struct App {
     pub(crate) note_editor: Option<NoteEditor>,
 
     pub(crate) toasts: VecDeque<Toast>,
-    /// Whether the terminal is currently too short for the normal layout (< 14 rows).
+    /// Whether the terminal is currently too short for the normal layout (< 12 rows).
     /// Tracked across frames so the "too small" toast fires only on the transition in.
     pub(crate) compact: bool,
     /// Whether the terminal is below [`Self::WIDTH_FLOOR`] — the narrowest
@@ -7255,18 +7235,6 @@ impl ReadingsSnapshot {
                 .copied()
                 .filter(|_| self.is_third_party.get(name).is_some_and(|tp| *tp))
         })
-    }
-    /// [`Self::read_clock_of`] for the 5h figure alone: its own read time
-    /// when a status line reading dated it later than the reading's stamp,
-    /// else the body's own clock. A stamp ahead of the clock dates nothing,
-    /// and one the body's fetch superseded is not the figure's date either —
-    /// [`crate::usage::UsageInfo::window_read_at`] decides both.
-    pub(crate) fn five_hour_read_clock_of(&self, name: &str) -> Option<u64> {
-        self.usage
-            .get(name)
-            .and_then(|u| u.window_read_at(crate::usage::LABEL_5H))
-            .filter(|at| *at <= crate::usage::now_ms())
-            .or_else(|| self.read_clock_of(name))
     }
     /// Whether `name`'s UNPICKED OAuth reading carries the no-5h-limit mark
     /// ([`crate::usage::UsageInfo::no_five_hour_limit`]) — the store the
@@ -9354,21 +9322,16 @@ impl App {
     /// binding surface.
     const WIDTH_FLOOR: u16 = 34;
 
-    /// The one mascot slot's cell size, `(columns, rows)`: the header's art
-    /// fit, its height and its logo column read it, and it follows the slot's
-    /// type ([`SlotMascot`]), so a new mascot re-sizes the header from the
-    /// one place its type is named.
-    pub(crate) const MASCOT_SIZE: (usize, usize) = <SlotMascot as mascot::Mascot>::SIZE;
-
     /// Called each frame with the current terminal size. Tracks compact
     /// state and the width floor; the matching warning banner is recomputed
     /// from these flags in `update_banner` each tick, so it self-clears on
-    /// resize (no toast). The mascot plays only while the header draws its art.
+    /// resize (no toast). The mascot plays only while the help overlay shows it.
     pub(crate) fn update_compact(&mut self, terminal_height: u16, terminal_width: u16) {
-        self.compact = terminal_height < 14;
+        self.compact = terminal_height < 12;
         self.below_width_floor = terminal_width < Self::WIDTH_FLOOR;
-        let frame = ratatui::layout::Rect::new(0, 0, terminal_width, terminal_height);
-        self.mascot.set_shown(crate::tui::render::art_fits(frame));
+        // The mascot lives in the help overlay beside the version.
+        self.mascot
+            .set_shown(matches!(self.modals.last(), Some(Modal::Help)));
     }
 
     /// The one seam every mascot cue goes through, stamped on the clock the
@@ -36604,9 +36567,11 @@ fn update_banner(app: &mut App) {
             severity: BannerSeverity::Warning,
             message,
         })
-    } else if app.compact || app.below_width_floor {
+    } else if (app.compact && app.tab != Tab::Overview) || app.below_width_floor {
         // Terminal too small for the full layout. Lower severity than the
-        // all-spent danger above, so danger wins the tie.
+        // all-spent danger above, so danger wins the tie. The Overview is
+        // built for a short pane beside Claude Code, so only its width floor
+        // nudges there.
         Some(Banner {
             severity: BannerSeverity::Warning,
             message: "terminal too small · enlarge for full layout".to_string(),

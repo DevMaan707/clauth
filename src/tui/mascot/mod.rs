@@ -29,9 +29,6 @@ pub(crate) trait Mascot {
     fn react(&self, cue: Cue) -> Option<Self::Anim>;
     /// How many frames `anim` runs.
     fn frame_count(&self, anim: Self::Anim) -> usize;
-    /// The mascot's own cell size, `(columns, rows)`: the header's art fit
-    /// reads it, and the header gives it one more column of padding.
-    const SIZE: (usize, usize);
     /// The styled lines drawing `anim`'s frame `index`; `None` paints the
     /// rest pose. Colours come from the theme module.
     fn draw(&self, anim: Option<Self::Anim>, index: usize) -> Vec<Line<'static>>;

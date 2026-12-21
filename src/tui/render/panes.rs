@@ -1324,45 +1324,6 @@ pub(super) fn right_meta_fits(title: &str, left_w: usize, meta: &str, width: u16
         && usize::from(width).saturating_sub(insets) >= META_RULE_MIN
 }
 
-/// [`section_box`] with two meta slots: `left` as a title of its own one
-/// border cell after the title (`╭─ TITLE ─ left ───`), `meta` in the border
-/// break just before the top-right corner (`… meta ─╮`). Both are data styled
-/// alike, `TEXT_DIM` and never bold or italic, and the dashes around them keep
-/// the border token: the corner-adjacent dash and the dash between the title
-/// and `left` are border cells — the corner dash is part of the title line,
-/// the between-titles dash is the cell ratatui leaves bare between two
-/// left-aligned titles.
-///
-/// Only the right slot gives way: it renders while `width` leaves it at least
-/// [`META_RULE_MIN`] border cells of rule after the title and the left slot,
-/// and ratatui can place its drawn cells, since the title names the panel and
-/// the meta only describes what is in it.
-/// The left slot never gives way to the right one, because it qualifies what
-/// the title names; only a panel too narrow for the title line itself clips
-/// that line from the right, the left slot first. An empty `meta` renders no
-/// right slot.
-pub(super) fn section_box_meta(
-    title: &str,
-    left: Option<&str>,
-    meta: &str,
-    focused: bool,
-    first: bool,
-    width: u16,
-) -> Block<'static> {
-    let left = left.map(|name| Line::from(Span::styled(format!(" {name} "), theme::dim())));
-    // This builder keeps the title un-ellipsized: its left slot never gives way,
-    // so a too-narrow row clips from the right (the left slot first) — the
-    // documented shape, not a title `…`. The bare border cell before ` left `
-    // counts toward the left slot.
-    let left_w = left.as_ref().map_or(0, |left| 1 + left.width());
-    let meta = right_meta_fits(title, left_w, meta, width).then_some(meta);
-    let block = section_box_impl(title, focused, first, true, Vec::new(), meta, u16::MAX);
-    match left {
-        Some(left) => block.title_top(left),
-        None => block,
-    }
-}
-
 /// [`section_box`] with a live braille spinner `frame` appended inside the title
 /// inset (` TITLE ⠋ `), for a card whose data is still loading. The spinner is
 /// its own `ACCENT` span; the border dashes keep the border token (chrome owns

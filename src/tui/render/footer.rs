@@ -231,6 +231,13 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     if app.tab == Tab::Overview && owner.is_none() && !main_reorder_moves(app) {
         hints.retain(|(key, _)| *key != "⇧↑↓");
     }
+    // `↵` switches only from a claude row; a codex or pool row takes no switch.
+    if app.tab == Tab::Overview
+        && owner.is_none()
+        && !matches!(app.current_main_item(), Some(MainItemKind::Profile(_)))
+    {
+        hints.retain(|(key, _)| *key != "↵");
+    }
 
     shed_to_width(&mut hints, area.width as usize);
 
@@ -239,9 +246,9 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         if i > 0 {
             spans.push(Span::styled("   ", theme::faint()));
         }
-        spans.push(Span::styled(*key, theme::accent().bold()));
+        spans.push(Span::styled(*key, theme::secondary()));
         spans.push(Span::raw(" "));
-        spans.push(Span::styled(*label, theme::dim()));
+        spans.push(Span::styled(*label, theme::muted()));
     }
 
     frame.render_widget(
@@ -250,6 +257,17 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
             .alignment(Alignment::Left),
         area,
     );
+}
+
+/// Whether the footer row would show key hints alone: no save cue, alert or
+/// login line holds it. Only then may a short Overview give the row to its
+/// table.
+pub(super) fn shows_keys_only(app: &App) -> bool {
+    !(app.exit_wait
+        || app.loss_pending == Some(LossWarningTarget::Quit)
+        || app.footer_alert.is_some()
+        || app.login.is_some()
+        || app.codex_login.is_some())
 }
 
 /// A published scroll bound is this frame's only when its stamp still matches
@@ -466,6 +484,7 @@ fn tab_hints(app: &App) -> Vec<(&'static str, &'static str)> {
 
     let mut hints: Vec<(&'static str, &'static str)> = match app.tab {
         Tab::Overview => vec![
+            ("↵", "switch"),
             ("⇧↑↓", "reorder"),
             ("e", "edit"),
             ("a", "actions"),

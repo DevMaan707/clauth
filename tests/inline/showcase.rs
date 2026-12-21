@@ -738,11 +738,11 @@ fn headless_showcase_renders() {
             .unwrap_or_else(|| panic!("the {name} row renders"));
         assert!(!row.contains('⋯'), "{name} is polled, not marked: {row}");
     }
-    // Tab-bar labels render (lowercase, un-truncated at 120w); `setup`/`config`
-    // are tab-only words on the overview surface, so finding them proves the bar.
+    // The one-row header names the tab it shows and the account feeding now.
+    let header = crate::testutil::buffer_rows(term.backend().buffer())[0].clone();
     assert!(
-        overview.contains("setup") && overview.contains("config"),
-        "tab bar renders its labels"
+        header.contains("overview") && header.contains("feeding personal"),
+        "the header names its tab and the feeding account: {header}"
     );
 
     // Pace marker: off by default, and flipping `show_pace` overlays extra `│`

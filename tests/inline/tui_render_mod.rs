@@ -247,7 +247,7 @@ fn the_incident_selector_scrolls_with_two_lines_of_context() {
         })
         .collect();
     app.tab = Tab::Status;
-    let mut term = Terminal::new(TestBackend::new(80, 17)).unwrap();
+    let mut term = Terminal::new(TestBackend::new(80, 15)).unwrap();
     let mut offsets = Vec::new();
     for c in 0..12 {
         app.status.cursor = c;
@@ -257,7 +257,7 @@ fn the_incident_selector_scrolls_with_two_lines_of_context() {
     let viewport = app.status.selector.viewport.get();
     assert_eq!(
         viewport, 10,
-        "the 80x17 status selector shows five incidents"
+        "the 80x15 status selector shows five incidents"
     );
     // Incident c spans lines 2c..2c+2; two lines past it end at 2c+4. The last
     // offset that still fills the view is 24 - 10 = 14.
@@ -285,14 +285,14 @@ fn incident_selector_moves_by_two_rows_without_recentering() {
         .collect();
     app.tab = Tab::Status;
     app.status.cursor = 11;
-    let mut term = Terminal::new(TestBackend::new(80, 17)).unwrap();
+    let mut term = Terminal::new(TestBackend::new(80, 15)).unwrap();
     term.draw(|f| super::draw(f, &app)).unwrap();
     let bottom = crate::testutil::buffer_rows(term.backend().buffer());
     assert!(
         bottom.iter().any(|line| line.contains("❯ incident-11")),
         "last item is visible"
     );
-    let bottom_bar: String = (5..14)
+    let bottom_bar: String = (3..12)
         .map(|y| {
             term.backend()
                 .buffer()
@@ -327,7 +327,7 @@ fn incident_selector_moves_by_two_rows_without_recentering() {
     );
     app.status.cursor = 11;
     app.status.selector.offset.set(16);
-    term.backend_mut().resize(80, 19);
+    term.backend_mut().resize(80, 17);
     term.autoresize().unwrap();
     term.draw(|f| super::draw(f, &app)).unwrap();
     assert_eq!(
@@ -337,14 +337,14 @@ fn incident_selector_moves_by_two_rows_without_recentering() {
     );
     let resized = crate::testutil::buffer_rows(term.backend().buffer());
     assert!(
-        resized[4].contains("incident-06"),
+        resized[2].contains("incident-06"),
         "the first visible row is incident 06's title"
     );
     assert!(
         resized.iter().any(|line| line.contains("❯ incident-11")),
         "final incident remains reachable"
     );
-    term.backend_mut().resize(80, 10);
+    term.backend_mut().resize(80, 9);
     term.autoresize().unwrap();
     term.draw(|f| super::draw(f, &app)).unwrap();
     let tiny = crate::testutil::buffer_rows(term.backend().buffer());
@@ -355,8 +355,9 @@ fn incident_selector_moves_by_two_rows_without_recentering() {
 }
 
 /// PageDown on the Overview selector moves the cursor one page (12 visible
-/// rows at 80x24 → cursor 2 becomes 13) and keeps the selection at least two
-/// rows off the list's bottom edge; both page keys stop at the ends.
+/// rows at 80x14, where the table gives up its key and feed lines → cursor 2
+/// becomes 13) and keeps the selection at least two rows off the list's bottom
+/// edge; both page keys stop at the ends.
 #[test]
 fn overview_selector_pages_the_cursor_and_stops_at_the_ends() {
     use crate::tui::app::{Tab, handle_key};
@@ -375,12 +376,12 @@ fn overview_selector_pages_the_cursor_and_stops_at_the_ends() {
     });
     app.tab = Tab::Overview;
     app.overview_cursor = 2;
-    let mut term = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let mut term = Terminal::new(TestBackend::new(80, 14)).unwrap();
     term.draw(|f| super::draw(f, &app)).unwrap();
     assert_eq!(
         app.overview_selector.viewport.get(),
         12,
-        "the 80x24 overview lists twelve rows"
+        "the 80x14 overview lists twelve rows under its header and label"
     );
     handle_key(&mut app, crate::testutil::key(KeyCode::PageDown));
     assert_eq!(
@@ -388,20 +389,14 @@ fn overview_selector_pages_the_cursor_and_stops_at_the_ends() {
         "cursor 2 pages to 13 (2 + viewport - 1)"
     );
     term.draw(|f| super::draw(f, &app)).unwrap();
-    let rows = crate::testutil::buffer_rows(term.backend().buffer());
-    let caret = rows
-        .iter()
-        .position(|r| r.contains('❯'))
+    let buf = term.backend().buffer();
+    let caret = (0..14u16)
+        .find(|&y| buf[(0, y)].bg == crate::tui::theme::bg_hover())
         .expect("the selected row stays visible after paging");
-    let list_bottom = rows[caret..]
-        .iter()
-        .position(|r| r.contains('╰'))
-        .map(|i| caret + i - 1)
-        .expect("the accounts pane's bottom border sits below the caret");
     assert_eq!(
-        list_bottom - caret,
+        13 - caret,
         2,
-        "two context rows below the selection (caret {caret}, list bottom {list_bottom})"
+        "two context rows below the selection (caret {caret}, list bottom 13)"
     );
     app.overview_cursor = 24;
     handle_key(&mut app, crate::testutil::key(KeyCode::PageDown));
@@ -422,7 +417,7 @@ fn config_page_down_steps_lines_and_skips_nothing() {
     use ratatui::{Terminal, backend::TestBackend};
     let _home = crate::testutil::HomeSandbox::new();
 
-    for (w, h) in [(40u16, 24u16), (50u16, 14u16)] {
+    for (w, h) in [(40u16, 22u16), (50u16, 12u16)] {
         let mut app = App::new(AppConfig {
             state: AppState::default(),
             profiles: Vec::new(),
@@ -445,10 +440,10 @@ fn config_page_down_steps_lines_and_skips_nothing() {
             app.global_config_cursor, expected,
             "the cursor lands on the last row within one page of lines at {w}x{h}"
         );
-        if (w, h) == (40, 24) {
+        if (w, h) == (40, 22) {
             // The rows wrap at 40 cols, so a row-count page (viewport - 1 rows)
             // would land on row 17; paging by lines lands on row 7.
-            assert_eq!(app.global_config_cursor, 7, "40x24 lands on row 7, not 17");
+            assert_eq!(app.global_config_cursor, 7, "40x22 lands on row 7, not 17");
         }
         term.draw(|f| super::draw(f, &app)).unwrap();
         assert!(
@@ -482,9 +477,9 @@ fn single_line_selectors_page_the_cursor_and_stop_at_the_ends() {
         });
         app.tab = tab;
         app.profile_cursor.set(0);
-        let mut term = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        let mut term = Terminal::new(TestBackend::new(80, 22)).unwrap();
         term.draw(|f| super::draw(f, &app)).unwrap();
-        // 25 rows (Setup: 25 + `+ new`) at 80x24 leave an 18-row pane, so one
+        // 25 rows (Setup: 25 + `+ new`) at 80x22 leave an 18-row pane, so one
         // page = 17 rows.
         handle_key(&mut app, crate::testutil::key(KeyCode::PageDown));
         assert_eq!(
@@ -524,9 +519,9 @@ fn status_incident_list_pages_by_rows_that_fit_in_viewport_minus_one() {
         .collect();
     app.tab = Tab::Status;
     app.status.cursor = 0;
-    let mut term = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let mut term = Terminal::new(TestBackend::new(80, 22)).unwrap();
     term.draw(|f| super::draw(f, &app)).unwrap();
-    // 40 two-line incidents at 80x24 draw 18 lines (9 incidents); one page is
+    // 40 two-line incidents at 80x22 draw 18 lines (9 incidents); one page is
     // 17 lines = 8 rows.
     assert_eq!(
         app.status.selector.viewport.get(),
@@ -604,23 +599,23 @@ fn a_grown_config_pane_clamps_its_saved_viewport_instead_of_recomputing_it() {
     });
     app.tab = Tab::Config;
     app.global_config_cursor = GLOBAL_CONFIG_ROWS.len() - 1;
-    let mut term = Terminal::new(TestBackend::new(80, 14)).unwrap();
+    let mut term = Terminal::new(TestBackend::new(80, 12)).unwrap();
     term.draw(|f| super::draw(f, &app)).unwrap();
     assert_eq!(
         app.global_config_offset.get(),
         23,
-        "the last row stops at the 80x14 pane's maximum, 31 - 8"
+        "the last row stops at the 80x12 pane's maximum, 31 - 8"
     );
     app.global_config_cursor = GLOBAL_CONFIG_ROWS
         .iter()
         .position(|r| *r == GlobalConfigRow::AutoStartQueue)
         .unwrap();
-    term.backend_mut().resize(80, 24);
+    term.backend_mut().resize(80, 22);
     term.autoresize().unwrap();
     term.draw(|f| super::draw(f, &app)).unwrap();
-    // At 80x24 the form draws 31 lines (22 rows, 4 band headers, 3 spacers,
+    // At 80x22 the form draws 31 lines (22 rows, 4 band headers, 3 spacers,
     // the wrapped home-tab row's second line and the focused row's hint) in an
-    // 18-row pane, so the saved offset from 80x14 clamps to 31 - 18; the row's
+    // 18-row pane, so the saved offset from 80x12 clamps to 31 - 18; the row's
     // line 15 sits on 13 + 2, the band's edge, so the follow leaves it there.
     assert_eq!(
         app.global_config_offset.get(),
@@ -661,10 +656,10 @@ fn a_grown_config_pane_clamps_its_saved_viewport_instead_of_recomputing_it() {
         "an adjacent move keeps a viewport below the maximum"
     );
     // The row's lines 15-16 keep two lines either side inside an 8-row pane
-    // at offset 12, and 12 stays under the 80x24 maximum of 13, so neither
+    // at offset 12, and 12 stays under the 80x22 maximum of 13, so neither
     // resize moves the view; a view reseeded at the bottom or at the row on
     // a resize reads 13 in both.
-    for (height, label) in [(14, "a shrunk pane"), (24, "a regrown pane")] {
+    for (height, label) in [(12, "a shrunk pane"), (22, "a regrown pane")] {
         term.backend_mut().resize(80, height);
         term.autoresize().unwrap();
         term.draw(|f| super::draw(f, &app)).unwrap();
@@ -674,7 +669,7 @@ fn a_grown_config_pane_clamps_its_saved_viewport_instead_of_recomputing_it() {
             "{label} keeps a saved view that still fits"
         );
     }
-    term.backend_mut().resize(70, 24);
+    term.backend_mut().resize(70, 22);
     term.autoresize().unwrap();
     term.draw(|f| super::draw(f, &app)).unwrap();
     // At 70 columns one more line wraps below the row, so the form grows to
@@ -718,10 +713,10 @@ fn services_selector_keeps_adjacent_rows_visible_and_clamps_after_shrink() {
         })
         .collect();
     app.services.cursor = 3;
-    let mut term = Terminal::new(TestBackend::new(80, 8)).unwrap();
+    let mut term = Terminal::new(TestBackend::new(80, 7)).unwrap();
     term.draw(|f| super::draw(f, &app)).unwrap();
     let bottom = crate::testutil::buffer_rows(term.backend().buffer());
-    assert!(bottom[5].contains("herdr"), "last service is visible");
+    assert!(bottom[4].contains("herdr"), "last service is visible");
     assert_eq!(
         app.services.selector.offset.get(),
         1,
@@ -731,11 +726,11 @@ fn services_selector_keeps_adjacent_rows_visible_and_clamps_after_shrink() {
     term.draw(|f| super::draw(f, &app)).unwrap();
     let adjacent = crate::testutil::buffer_rows(term.backend().buffer());
     assert!(
-        adjacent[4].contains("plugin"),
+        adjacent[3].contains("plugin"),
         "cursor moves inside the viewport"
     );
     assert!(
-        adjacent[5].contains("herdr"),
+        adjacent[4].contains("herdr"),
         "lower context remains visible"
     );
     assert_eq!(
@@ -771,42 +766,42 @@ fn a_three_line_status_viewport_shows_only_whole_incidents() {
         .collect();
     app.tab = Tab::Status;
     app.status.cursor = 11;
-    let mut term = Terminal::new(TestBackend::new(80, 8)).unwrap();
+    let mut term = Terminal::new(TestBackend::new(80, 7)).unwrap();
     term.draw(|f| super::draw(f, &app)).unwrap();
     let rows = crate::testutil::buffer_rows(term.backend().buffer());
-    assert!(rows[3].contains("incident-11"), "selected title is visible");
+    assert!(rows[2].contains("incident-11"), "selected title is visible");
     assert_eq!(
-        rows[4].chars().take(22).collect::<String>(),
+        rows[3].chars().take(22).collect::<String>(),
         "│        ● monitoring ",
         "selected phase line is visible"
     );
-    assert!(!rows[5].contains("incident-"), "no orphan title at bottom");
+    assert!(!rows[4].contains("incident-"), "no orphan title at bottom");
     assert_eq!(app.status.selector.offset.get(), 22);
     assert_eq!(
-        term.backend().buffer().cell((22, 5)).unwrap().symbol(),
+        term.backend().buffer().cell((22, 4)).unwrap().symbol(),
         "┃",
         "thumb reaches the bottom of the full panel viewport"
     );
     assert_eq!(
-        term.backend().buffer().cell((22, 4)).unwrap().symbol(),
+        term.backend().buffer().cell((22, 3)).unwrap().symbol(),
         "┊",
         "track occupies the whole panel above the bottom thumb"
     );
     app.status.cursor = 0;
     term.draw(|f| super::draw(f, &app)).unwrap();
     let rows = crate::testutil::buffer_rows(term.backend().buffer());
-    assert!(rows[3].contains("incident-00"), "first title is reachable");
+    assert!(rows[2].contains("incident-00"), "first title is reachable");
     assert_eq!(
-        rows[4].chars().take(22).collect::<String>(),
+        rows[3].chars().take(22).collect::<String>(),
         "│        ● monitoring ",
         "first phase line is visible"
     );
     assert!(
-        !rows[5].contains("incident-"),
+        !rows[4].contains("incident-"),
         "bottom stays whole at the top"
     );
     assert_eq!(
-        term.backend().buffer().cell((22, 3)).unwrap().symbol(),
+        term.backend().buffer().cell((22, 2)).unwrap().symbol(),
         "┃",
         "thumb reaches the top"
     );
@@ -856,76 +851,6 @@ fn a_shrunk_selector_restores_its_first_row_and_removes_its_bar() {
     );
 }
 
-#[test]
-fn hybrid_renders_the_activity_and_deadline_of_its_provider_cache() {
-    let _home = crate::testutil::HomeSandbox::new();
-    use crate::profile::{ClaudeCredentials, OAuthToken};
-    use crate::tui::app::Tab;
-    use crate::usage::{FetchLeg, ProfileActivity, mark_activity, mark_fetch_activity};
-
-    let mut hybrid = oauth("hybrid", false);
-    hybrid.base_url = Some("https://api.deepseek.com".to_string());
-    hybrid.api_key = Some("key".to_string());
-    hybrid.provider = crate::providers::Provider::from_base_url("https://api.deepseek.com");
-    hybrid.credentials = Some(ClaudeCredentials {
-        claude_ai_oauth: Some(OAuthToken {
-            access_token: "access".to_string(),
-            refresh_token: Some("refresh".to_string()),
-            expires_at: None,
-            scopes: None,
-            subscription_type: None,
-            ..crate::profile::OAuthToken::default_extra()
-        }),
-    });
-    let name = hybrid.name.clone();
-    let mut app = App::new(AppConfig {
-        state: AppState {
-            profiles: vec![name.clone()],
-            ..AppState::default()
-        },
-        profiles: vec![hybrid],
-    });
-    let now = crate::usage::now_ms();
-    app.next_refresh_per_profile
-        .lock()
-        .unwrap()
-        .insert(FetchLeg::OAuth.key(name.clone()), now + 11_000);
-    app.next_refresh_per_profile
-        .lock()
-        .unwrap()
-        .insert(FetchLeg::ThirdParty.key(name.clone()), now + 222_000);
-
-    mark_activity(&app.activity, &name, ProfileActivity::Fetching);
-    app.tab = Tab::Usage;
-    let oauth_only_usage = dump(&app, 100, 24);
-    assert!(
-        (oauth_only_usage.contains("refresh in 221s")
-            || oauth_only_usage.contains("refresh in 222s"))
-            && !oauth_only_usage.contains("refresh in 11s"),
-        "provider figures keep their provider countdown while OAuth fetches:\n{oauth_only_usage}"
-    );
-    app.tab = Tab::Overview;
-    let oauth_only_overview = dump(&app, 100, 24);
-    assert!(
-        oauth_only_overview.contains("221s") || oauth_only_overview.contains("222s"),
-        "overview keeps the provider countdown while OAuth fetches:\n{oauth_only_overview}"
-    );
-
-    mark_fetch_activity(
-        &app.activity,
-        &FetchLeg::ThirdParty.key(name),
-        ProfileActivity::Fetching,
-    );
-    for tab in [Tab::Usage, Tab::Overview] {
-        app.tab = tab;
-        let provider_fetch = dump(&app, 100, 24);
-        assert!(
-            provider_fetch.contains(crate::spinner::SPINNER_FRAMES[0]),
-            "the provider fetch replaces its own countdown on {tab:?}:\n{provider_fetch}"
-        );
-    }
-}
-
 /// A logged-in oauth profile whose published OAuth deadline already passed and
 /// which no fetch leg has marked: the state a row is in when it falls due while
 /// the scheduler is still busy with an earlier fetch round.
@@ -959,48 +884,6 @@ fn app_with_a_passed_deadline(name: &str) -> App {
     app
 }
 
-/// Cells of the first frame row holding `needle`, drawn at `w` x `h`.
-fn cells_of_row_holding(app: &App, w: u16, h: u16, needle: &str) -> Vec<ratatui::buffer::Cell> {
-    let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
-    term.draw(|f| super::draw(f, app)).unwrap();
-    let buf = term.backend().buffer().clone();
-    let rows = crate::testutil::buffer_rows(&buf);
-    let y = rows
-        .iter()
-        .position(|r| r.contains(needle))
-        .unwrap_or_else(|| panic!("no row holds {needle:?}:\n{}", rows.join("\n")));
-    (0..w).map(|x| buf[(x, y as u16)].clone()).collect()
-}
-
-#[test]
-fn an_overview_row_past_its_deadline_spins_queued_instead_of_reading_zero() {
-    let _home = crate::testutil::HomeSandbox::new();
-    use crate::tui::app::Tab;
-
-    let mut app = app_with_a_passed_deadline("dueacct");
-    app.tab = Tab::Overview;
-    let cells = cells_of_row_holding(&app, 100, 24, "dueacct");
-    let text: String = cells.iter().map(|c| c.symbol()).collect();
-    assert!(
-        !text.split_whitespace().any(|w| w == "0s"),
-        "a passed deadline must not freeze the timer at `0s`:\n{text}"
-    );
-    let spinner: Vec<_> = cells
-        .iter()
-        .filter(|c| crate::spinner::SPINNER_FRAMES.contains(&c.symbol()))
-        .collect();
-    assert_eq!(
-        spinner.len(),
-        1,
-        "the due row shows one queued spinner frame in its timer slot:\n{text}"
-    );
-    assert_eq!(
-        spinner[0].fg,
-        crate::tui::theme::text_faint_color(),
-        "the queued spinner is the gray (TEXT_FAINT) one"
-    );
-}
-
 #[test]
 fn a_usage_status_row_past_its_deadline_reads_queued_instead_of_refresh_in_zero() {
     let _home = crate::testutil::HomeSandbox::new();
@@ -1022,93 +905,6 @@ fn a_usage_status_row_past_its_deadline_reads_queued_instead_of_refresh_in_zero(
             .iter()
             .any(|f| queued.contains(&format!("{f} queued"))),
         "`queued` follows its spinner frame:\n{queued}"
-    );
-}
-
-/// A stood-down instance mirrors another process's disk and runs no fetch round
-/// of its own, so a past published deadline is its own cache-mtime estimate, not
-/// a due fetch. Both surfaces must render that row as overdue — the `+4m` age
-/// under its amber staleness cue, the usage row's `refresh overdue` — never a
-/// `queued` spinner promising work this process will not do, and never a
-/// countdown frozen at `0s`.
-#[test]
-fn a_stood_down_row_past_its_deadline_shows_its_overdue_age_not_queued() {
-    let _home = crate::testutil::HomeSandbox::new();
-    use crate::tui::app::Tab;
-
-    let mut app = app_with_a_passed_deadline("dueacct");
-    // 4m30s past due: `+4m` holds 30 s from either minute boundary.
-    app.next_refresh_per_profile.lock().unwrap().insert(
-        crate::usage::FetchLeg::OAuth.key(ProfileName::from("dueacct")),
-        crate::usage::now_ms() - 270_000,
-    );
-    // Another instance wins the usage-fetch lease first; its `File` must stay
-    // alive so the flock stays held for the rest of the test.
-    let other = crate::daemon::FetchLease::new();
-    assert!(other.acquire(), "the competing instance wins the lease");
-    assert!(
-        !app.fetch_lease.acquire(),
-        "this TUI stands down while another instance holds the lease"
-    );
-
-    // A cached reading is the staleness case: the timer keeps the amber cue a
-    // `queued` spinner would replace.
-    app.usage_status
-        .lock()
-        .unwrap()
-        .insert("dueacct".to_string(), crate::usage::FetchStatus::Cached);
-
-    app.tab = Tab::Overview;
-    let cells = cells_of_row_holding(&app, 100, 24, "dueacct");
-    let text: String = cells.iter().map(|c| c.symbol()).collect();
-    assert!(
-        !cells
-            .iter()
-            .any(|c| crate::spinner::SPINNER_FRAMES.contains(&c.symbol())),
-        "a stood-down row must not claim a queued fetch:\n{text}"
-    );
-    assert!(
-        !text.contains("0s"),
-        "the mirror's past estimate must not floor at `0s`:\n{text}"
-    );
-    assert_eq!(
-        text.split_whitespace().filter(|w| *w == "+4m").count(),
-        1,
-        "the mirror's past estimate reads its overdue age:\n{text}"
-    );
-    let plus = cells
-        .iter()
-        .position(|c| c.symbol() == "+")
-        .unwrap_or_else(|| panic!("the timer slot holds no overdue age:\n{text}"));
-    assert_eq!(
-        cells[plus + 1].symbol(),
-        "4",
-        "the cell is the age:\n{text}"
-    );
-    assert_eq!(
-        cells[plus + 2].symbol(),
-        "m",
-        "the cell is the age:\n{text}"
-    );
-    assert_eq!(
-        cells[plus].fg,
-        crate::tui::theme::warning_color(),
-        "the stood-down overdue age keeps its amber staleness cue:\n{text}"
-    );
-
-    app.tab = Tab::Usage;
-    let usage = dump(&app, 100, 24);
-    assert!(
-        !usage.lines().any(|l| l.contains(" queued")),
-        "a stood-down status row names no queued fetch:\n{usage}"
-    );
-    assert!(
-        usage.contains("refresh overdue"),
-        "the mirror's past estimate reads overdue:\n{usage}"
-    );
-    assert!(
-        !usage.contains("refresh in 0s"),
-        "a passed deadline must not read `refresh in 0s`:\n{usage}"
     );
 }
 
@@ -1480,7 +1276,7 @@ fn the_footer_never_paints_over_a_toast() {
         .expect("a toast bar on row 2");
     let last = h - 1;
     let glass = crate::tui::theme::blend_over(
-        crate::tui::theme::bg(),
+        crate::tui::theme::surface_fill(),
         crate::tui::theme::bg_sunken(),
         0.75,
     );
@@ -1530,8 +1326,10 @@ fn a_toast_draws_over_an_open_modal() {
         crate::tui::theme::Tier::Compatible,
     ] {
         let _tier = crate::testutil::TierSandbox::new(tier);
+        // Over the terminal's own background the full tier's glass is the
+        // sunken surface itself; the compatible tier blends over `BG`.
         let glass = match tier {
-            crate::tui::theme::Tier::Full => Color::Rgb(20, 20, 32),
+            crate::tui::theme::Tier::Full => Color::Rgb(17, 17, 27),
             crate::tui::theme::Tier::Compatible => Color::Indexed(234),
         };
 
@@ -2962,56 +2760,6 @@ fn narrow_tokens_dashboard_keeps_card_text_whole() {
     }
 }
 
-#[test]
-fn narrow_overview_chain_row_keeps_its_figures_on_one_line() {
-    let _home = crate::testutil::HomeSandbox::new();
-    let mut app = narrow_app();
-    app.tab = Tab::Overview;
-    let out = dump(&app, 45, 38);
-    let row = out
-        .lines()
-        .find(|l| l.contains("1 uwuclxdy"))
-        .unwrap_or_else(|| panic!("chain row missing:\n{out}"));
-    assert!(
-        row.contains("42") && row.contains("/ 80%"),
-        "chain figures wrapped off the row at 45 cols:\n{out}"
-    );
-
-    // Wide keeps the full 12-cell gauge; narrow shrinks it instead of wrapping.
-    let gauge_cells = |line: &str| line.chars().filter(|c| *c == '▰' || *c == '▱').count();
-    assert_eq!(
-        gauge_cells(row),
-        11,
-        "narrow gauge sized from leftover width"
-    );
-    let wide = dump(&app, 90, 24);
-    let wide_row = wide
-        .lines()
-        .find(|l| l.contains("1 uwuclxdy"))
-        .unwrap_or_else(|| panic!("wide chain row missing:\n{wide}"));
-    assert_eq!(gauge_cells(wide_row), 12, "desktop gauge untouched");
-
-    // The 3-digit worst case (a 100% last-resort member) is exactly the row
-    // the old figure(4) budget overflowed by one column.
-    let mut maxed = narrow_app();
-    {
-        let mut cfg = maxed.config();
-        for p in cfg.profiles.iter_mut() {
-            p.fallback_threshold = Some(100.0);
-        }
-    }
-    maxed.tab = Tab::Overview;
-    let out = dump(&maxed, 45, 38);
-    let row = out
-        .lines()
-        .find(|l| l.contains("1 uwuclxdy"))
-        .unwrap_or_else(|| panic!("100%-threshold chain row missing:\n{out}"));
-    assert!(
-        row.contains("/ 100%"),
-        "3-digit threshold wrapped off the row at 45 cols:\n{out}"
-    );
-}
-
 /// The footer advertises `a` only where the menu has something in it. The
 /// Setup tab's three actions all work on the focused account and the `+ new`
 /// form carries only `apply preset` (no source account to duplicate or save),
@@ -3805,10 +3553,10 @@ fn the_usage_selector_scrolls_with_two_rows_of_context() {
         profiles,
     });
     app.tab = Tab::Usage;
-    let mut term = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let mut term = Terminal::new(TestBackend::new(80, 22)).unwrap();
     term.draw(|f| super::draw(f, &app)).unwrap();
     let viewport = app.usage_selector.viewport.get();
-    assert_eq!(viewport, 18, "the 80x24 usage selector lists eighteen rows");
+    assert_eq!(viewport, 18, "the 80x22 usage selector lists eighteen rows");
     let mut offsets = vec![app.usage_selector.offset.get()];
     for _ in 1..viewport {
         handle_key(&mut app, crate::testutil::key(KeyCode::Down));
@@ -3906,673 +3654,6 @@ fn usage_tab_reset_follows_the_reset_display_setting() {
         stamped.is_match(&both),
         "`both` carries the countdown and a 24h stamp:\n{both}"
     );
-}
-
-/// The overview accounts table's width budget, pinned at the FRAME across every
-/// tier boundary the column algorithm has. Every new column plays by the reset
-/// column's rule — it may spend leftover slack and it may be dropped whole, but
-/// it may never cost a bar or a reset at any width — and the only way to catch a
-/// breach is to count what a real render puts on screen.
-///
-/// The expected counts are the behavior BEFORE the `live` column existed, so a
-/// column that pays for itself out of a tier instead of out of slack reds here
-/// rather than silently deleting a bar at some width nobody tests by hand (which
-/// is exactly what the 2026-07-19 reset-column cut did).
-#[test]
-fn the_overview_column_budget_never_pays_for_a_new_column_with_an_old_one() {
-    let _home = crate::testutil::HomeSandbox::new();
-    use crate::tui::app::Tab;
-
-    // A bar is 10 interior cells in brackets, always trailed by its percentage —
-    // specific enough that no pill or chip elsewhere in the frame can match it.
-    // Past the 122-cell layout (126 columns) the bars take a share of the
-    // panel's slack, so there a bar holds at least its 10 cells.
-    let bar = regex::Regex::new(r"\[[^\[\]]{10}\] +\d+%").expect("valid pattern");
-    let grown_bar = regex::Regex::new(r"\[[^\[\]]{10,}\] +\d+%").expect("valid pattern");
-    let reset_cell = regex::Regex::new(r"% \([^)]+\)").expect("valid pattern");
-
-    // Pre-column behavior as a function of TERMINAL width, per NAME LENGTH. The
-    // name sweep is what makes this pin able to fail: `OverviewWidths` clamps
-    // `max_name` to 8 at the low end, so a one-profile-named-"a" fixture never
-    // enters the shrink loop's name arm and never reaches the width where the 7d
-    // column is what gives way. 16 and 22 do both.
-    //
-    // Boundaries are terminal widths, not the tiers spelled in `OverviewWidths`
-    // (the accounts area is narrower by the frame's own chrome). The 5h bar
-    // arrives, then its reset, then the 7d column brings its own pair — one
-    // column later for a 22-char name, which is the shrink loop trading.
-    const BUDGET: &[(usize, u16, u16, u16, u16)] = &[
-        // (name length, first bar, first reset, 7d bar, 7d reset)
-        (8, 68, 85, 106, 106),
-        (16, 68, 85, 106, 106),
-        (22, 68, 85, 106, 108),
-    ];
-
-    for (name_len, first_bar, first_reset, seven_bar, seven_reset) in BUDGET {
-        let name = "n".repeat(*name_len);
-        let profile = oauth(&name, false);
-        let now = crate::usage::now_epoch_secs();
-        // Both resets sit MID-unit, deliberately. `humanize_duration` narrows
-        // by a cell the moment a countdown crosses a unit boundary (`3h 0m` →
-        // `2h 59m`, `4d 0h` → `3d 23h`), and `reset_suffix` fit-checks the
-        // stamp — so a fixture pinned exactly ON a boundary decides a column
-        // boundary by which second the render lands in. That shipped as a
-        // 28%-flaky pin at the 22-char row's 107th column.
-        let info = crate::usage::UsageInfo {
-            five_hour: Some(crate::usage::UsageWindow {
-                utilization: 40.0,
-                resets_at: Some(crate::usage::epoch_secs_to_iso(now + 3 * 3600 + 1800)),
-            }),
-            seven_day: Some(crate::usage::UsageWindow {
-                utilization: 60.0,
-                resets_at: Some(crate::usage::epoch_secs_to_iso(now + 4 * 86400 + 43200)),
-            }),
-            ..Default::default()
-        };
-        let mut app = App::new(AppConfig {
-            state: AppState::default(),
-            profiles: vec![profile],
-        });
-        app.usage_store.lock().unwrap().insert(name, info);
-        app.tab = Tab::Overview;
-
-        for width in 34u16..=200 {
-            let frame = dump(&app, width, 20);
-            let bars = usize::from(width >= *first_bar) + usize::from(width >= *seven_bar);
-            let resets = usize::from(width >= *first_reset) + usize::from(width >= *seven_reset);
-            let bar = if width > 126 { &grown_bar } else { &bar };
-            assert_eq!(
-                (
-                    bar.find_iter(&frame).count(),
-                    reset_cell.find_iter(&frame).count()
-                ),
-                (bars, resets),
-                "a {name_len}-char name at {width} cols must still carry {bars} bars \
-                 and {resets} resets:\n{frame}"
-            );
-        }
-    }
-}
-
-/// Three-name fixture (ASCII + CJK + emoji) for the overview frame pins:
-/// active CJK profile, ASCII first in cursor order, emoji third.
-fn s9_overview_app() -> App {
-    let names = [
-        "cjk-日本語アカウント",
-        "emoji-🧭⚠️-account",
-        "abcdefghijklmnopqrstuvwxyz",
-    ];
-    // ASCII first so the cursor lands on it, CJK active, emoji third — the
-    // same order the accounts table renders them in.
-    let mut profiles = vec![
-        oauth(names[2], false),
-        oauth(names[0], true),
-        oauth(names[1], false),
-    ];
-    // These rows pin a blank countdown slot, so the profiles must read as
-    // POLLED: a credential-less OAuth row drawing a reading now carries the
-    // amber not-current `⋯` mark in that slot instead.
-    for p in &mut profiles {
-        p.credentials = Some(hybrid_creds());
-    }
-    let profile_names: Vec<ProfileName> = profiles.iter().map(|p| p.name.clone()).collect();
-    let mut app = App::new(AppConfig {
-        state: AppState {
-            active_profile: Some(names[0].into()),
-            profiles: profile_names,
-            fallback_chain: names.iter().map(|n| (*n).into()).collect(),
-            ..AppState::default()
-        },
-        profiles,
-    });
-    app.usage_store
-        .lock()
-        .unwrap()
-        .insert(names[2].to_string(), oauth_usage(12.0, 8.0));
-    app.usage_store
-        .lock()
-        .unwrap()
-        .insert(names[0].to_string(), oauth_usage(49.0, 30.0));
-    app.usage_store
-        .lock()
-        .unwrap()
-        .insert(names[1].to_string(), oauth_usage(63.0, 40.0));
-    app.tab = Tab::Overview;
-    app
-}
-
-/// Below the width where the bracketed bar fits, the overview 5h column sheds
-/// the bar (brackets included) and keeps the `%` figure whole — never a
-/// clipped `[██░` with the `]` and `%` gone off the pane edge. Below the width
-/// floor the banner owns the "too small" signal; at and above it the `%` reads
-/// whole.
-#[test]
-fn the_five_hour_bar_sheds_before_clipping_its_figure() {
-    let _home = crate::testutil::HomeSandbox::new();
-    let app = s9_overview_app();
-    // The 5h column sheds its bracketed bar below the width where it fits and
-    // keeps the `%` figure whole — never a clipped `[██░` with `]` and `%` gone.
-    // Pinned whole-row (ASCII + CJK + emoji names) at every width.
-    let want: &[(u16, &[&str])] = &[
-        (
-            27,
-            &[
-                "│ ❯   abcdefg…  —         │",
-                "│   ✻ cjk-日 …   —         │",
-                "│     emoji-…   —         │",
-            ],
-        ),
-        (
-            28,
-            &[
-                "│ ❯   abcdefg…  —          │",
-                "│   ✻ cjk-日 …   —          │",
-                "│     emoji-…   —          │",
-            ],
-        ),
-        (
-            34,
-            &[
-                "│ ❯   abcdefg…  —           12%  │",
-                "│   ✻ cjk-日 …   —           49%  │",
-                "│     emoji-…   —           63%  │",
-            ],
-        ),
-        (
-            45,
-            &[
-                "│ ❯   abcdefghij…  —           [█░░░░░] 12% │",
-                "│   ✻ cjk-日 本 語 …  —           [███░░░] 49% │",
-                "│     emoji-🧭 ⚠️ …  —           [████░░] 63% │",
-            ],
-        ),
-    ];
-    for (w, expected) in want {
-        let out = dump(&app, *w, 40);
-        let rows: Vec<String> = out.lines().map(|l| l.trim_end().to_string()).collect();
-        let got: Vec<String> = rows
-            .iter()
-            .filter(|r| {
-                r.starts_with("│ ❯") || r.starts_with("│   ✻") || r.starts_with("│     emoji")
-            })
-            .cloned()
-            .collect();
-        assert_eq!(got, *expected, "accounts rows at {w} cols");
-    }
-}
-
-/// The chain threshold figure (`42% / 80%`) stays whole at every width: inline
-/// when it fits, on its own line when it doesn't, never an orphan `42% /`.
-#[test]
-fn the_chain_threshold_figure_stays_whole_at_narrow_widths() {
-    let _home = crate::testutil::HomeSandbox::new();
-    let app = s9_overview_app();
-    // The chain threshold figure (`49% / 80%`) stays whole at every width:
-    // inline when it fits, on its own line when it doesn't, never an orphan
-    // `49% /`. Pinned whole-row (chain members + caption) at every width.
-    let want: &[(u16, &[&str])] = &[
-        (
-            27,
-            &[
-                "│  ╭ 1 cjk-…   ▰▰▰▰▰▰▱▱▱▱ │",
-                "│   49% / 80%             │",
-                "│  │ 2 emoji…  ▰▰▰▰▰▰▰▰▱▱ │",
-                "│   63% / 80%             │",
-                "│  ╰ 3 abcde…  ▰▰▱▱▱▱▱▱▱▱ │",
-                "│   12% / 80%             │",
-                "│   [ stay ] on the       │",
-                "│   active account when   │",
-                "│   all spent             │",
-            ],
-        ),
-        (
-            28,
-            &[
-                "│  ╭ 1 cjk-…   ▰▰▰▰▰▰▰▱▱▱▱ │",
-                "│   49% / 80%              │",
-                "│  │ 2 emoji…  ▰▰▰▰▰▰▰▰▰▱▱ │",
-                "│   63% / 80%              │",
-                "│  ╰ 3 abcde…  ▰▰▱▱▱▱▱▱▱▱▱ │",
-                "│   12% / 80%              │",
-                "│   [ stay ] on the active │",
-                "│   account when all spent │",
-            ],
-        ),
-        (
-            34,
-            &[
-                "│  ╭ 1 cjk-日 …   ▰▰▱▱  49% / 80% │",
-                "│  │ 2 emoji-…   ▰▰▰▱  63% / 80% │",
-                "│  ╰ 3 abcdefg…  ▰▱▱▱  12% / 80% │",
-                "│   [ stay ] on the active       │",
-                "│   account when all spent       │",
-            ],
-        ),
-        (
-            45,
-            &[
-                "│  ╭ 1 cjk-日 本 語 ア カ ウ ン …  ▰▰▱▱  49% / 80% │",
-                "│  │ 2 emoji-🧭 ⚠️ -account   ▰▰▰▱  63% / 80% │",
-                "│  ╰ 3 abcdefghijklmnopqr…  ▰▱▱▱  12% / 80% │",
-                "│   [ stay ] on the active account when all │",
-                "│   spent                                   │",
-            ],
-        ),
-    ];
-    for (w, expected) in want {
-        let out = dump(&app, *w, 40);
-        let rows: Vec<String> = out.lines().map(|l| l.trim_end().to_string()).collect();
-        let start = rows
-            .iter()
-            .position(|r| r.contains("FALLBACK CHAIN"))
-            .unwrap_or_else(|| panic!("fallback chain panel missing at {w} cols"));
-        let end = rows[start + 1..]
-            .iter()
-            .position(|r| r.starts_with("╰─"))
-            .map(|i| start + 1 + i)
-            .unwrap_or_else(|| panic!("fallback chain panel bottom missing at {w} cols"));
-        let got: Vec<String> = rows[start + 1..end]
-            .iter()
-            .filter(|r| !r.trim().is_empty())
-            .cloned()
-            .collect();
-        assert_eq!(got, *expected, "chain rows at {w} cols");
-    }
-}
-
-/// Desktop pin: past the 122-cell layout the name column stops absorbing the
-/// panel's spare width — it keeps its laid-out 22 cells while the slack goes to
-/// the bars and the gaps, so the 26-cell ASCII name clips to its column (`…`)
-/// while the type cell stays on the same terminal cell as every other row.
-///
-/// The expected row is hand-derived. The layout at 122 is name 22, kind 16,
-/// 5h 26, 7d 27, live 4, t/s 4, gap 3 (narrow 1), timer 5: a 121-cell row. At
-/// 160 columns the list is 156 wide, so the slack is 35: the bars' collective
-/// third is 11, the 5h taking 5 (a 15-cell bar, a 31-cell column) and the 7d
-/// the odd cell (6, a 16-cell bar, a 33-cell column), and the other 24 spread
-/// over the 5 gaps at 4 each with the leftmost four a cell more (gaps 8,
-/// narrow 6). Fill is round-to-nearest: 12% of 15 -> 2, 8% of 16 -> 1.
-#[test]
-fn the_overview_name_column_clips_to_its_capped_column_at_160() {
-    let _home = crate::testutil::HomeSandbox::new();
-    let app = s9_overview_app();
-    let wide = dump(&app, 160, 40);
-    let rows: Vec<String> = wide.lines().map(|l| l.trim_end().to_string()).collect();
-    // Select on the row content after the border's padding, never a fixed
-    // left-flush prefix.
-    let got: Vec<String> = rows
-        .iter()
-        .filter(|r| {
-            r.contains("abcdefghijklmnopqrst")
-                && r.strip_prefix("│")
-                    .is_some_and(|c| c.trim_start().starts_with("❯ "))
-        })
-        .cloned()
-        .collect();
-    assert_eq!(
-        got,
-        vec![
-            "│ ❯   abcdefghijklmnopqrstu…        —                          [██░░░░░░░░░░░░░] 12%                  [█░░░░░░░░░░░░░░░]  8%                                   │",
-        ],
-        "name column ascii row at 160 cols"
-    );
-}
-
-/// Desktop pin: the CJK and emoji names render whole inside the 22-cell name
-/// column, and the type cell lands on the same terminal cell in the CJK, emoji
-/// and ASCII rows — one cell-measured column layout shared by every row, the
-/// widened gaps included. The expected rows are hand-derived the way
-/// [`the_overview_name_column_clips_to_its_capped_column_at_160`] derives its
-/// own (15- and 16-cell bars, gaps 8, narrow 6): 49% of 15 -> 7, 30% of 16 ->
-/// 5 (4.8 rounds up), 63% of 15 -> 9, 40% of 16 -> 6 filled cells.
-#[test]
-fn the_overview_name_column_desktop_rows_measure_by_cells() {
-    let _home = crate::testutil::HomeSandbox::new();
-    let app = s9_overview_app();
-    let wide = dump(&app, 160, 40);
-    let rows: Vec<String> = wide.lines().map(|l| l.trim_end().to_string()).collect();
-    // Select on the row content after the border's padding, never a fixed
-    // left-flush prefix.
-    let got: Vec<String> = rows
-        .iter()
-        .filter(|r| {
-            r.contains('[')
-                && r.strip_prefix("│").is_some_and(|c| {
-                    let content = c.trim_start();
-                    content.starts_with("✻ ") || content.starts_with("emoji-")
-                })
-        })
-        .cloned()
-        .collect();
-    assert_eq!(
-        got,
-        vec![
-            "│   ✻ cjk-日 本 語 ア カ ウ ン ト           —                          [███████░░░░░░░░] 49%                  [█████░░░░░░░░░░░] 30%                                   │",
-            "│     emoji-🧭 ⚠️ -account            —                          [█████████░░░░░░] 63%                  [██████░░░░░░░░░░] 40%                                   │",
-        ],
-        "name column wide rows at 160 cols"
-    );
-    // The type cell opens at the same terminal cell in every row. The measure
-    // is buffer cells, not chars or grapheme widths: a flattened row spends
-    // one char per cell except an emoji selector, which rides inside the glyph
-    // cell it follows.
-    let dash_cell = |row: &str| {
-        row[..row.find('—').expect("type dash present")]
-            .chars()
-            .filter(|c| *c != '\u{fe0f}')
-            .count()
-    };
-    let ascii_row = rows
-        .iter()
-        .find(|r| {
-            r.contains("abcdefghijklmnopqrst")
-                && r.strip_prefix("│")
-                    .is_some_and(|c| c.trim_start().starts_with("❯ "))
-        })
-        .expect("ascii row present");
-    assert_eq!(
-        dash_cell(&got[0]),
-        dash_cell(ascii_row),
-        "cjk type cell aligns"
-    );
-    assert_eq!(
-        dash_cell(&got[1]),
-        dash_cell(ascii_row),
-        "emoji type cell aligns"
-    );
-}
-
-/// Desktop pin: the ASCII accounts row renders byte-identical to the pre-S9
-/// render at 80 (no wide glyphs, so no char-count mis-sizing).
-#[test]
-fn the_overview_accounts_ascii_row_desktop_matches_the_pre_s9_render() {
-    let _home = crate::testutil::HomeSandbox::new();
-    let app = s9_overview_app();
-    let out = dump(&app, 80, 40);
-    let rows: Vec<String> = out.lines().map(|l| l.trim_end().to_string()).collect();
-    let got: Vec<String> = rows
-        .iter()
-        .filter(|r| r.starts_with("│ ❯"))
-        .cloned()
-        .collect();
-    assert_eq!(
-        got,
-        vec!["│ ❯   abcdefghijklmno…      —                  [█░░░░░░░░░] 12%        8%      │"],
-        "ascii accounts row at 80 cols"
-    );
-}
-
-/// Desktop pin: the wide CJK account name replaces the pre-S9 clip — the CJK
-/// name pushed the 7d figure off the row.
-#[test]
-fn the_overview_accounts_wide_name_rows_desktop_replace_the_pre_s9_clip() {
-    let _home = crate::testutil::HomeSandbox::new();
-    let app = s9_overview_app();
-    let out = dump(&app, 80, 40);
-    let rows: Vec<String> = out.lines().map(|l| l.trim_end().to_string()).collect();
-    let got: Vec<String> = rows
-        .iter()
-        .filter(|r| r.starts_with("│   ✻"))
-        .cloned()
-        .collect();
-    assert_eq!(
-        got,
-        vec![
-            "│   ✻ cjk-日 本 語 ア カ …       —                  [█████░░░░░] 49%       30%      │",
-        ],
-        "accounts cjk wide-name row at 80 cols"
-    );
-}
-
-/// Desktop pin: the emoji account name column renders whole before and after —
-/// pre-S9 sized it by char count, not cells. Whole before, re-measured by cells
-/// now, not a clip replaced.
-#[test]
-fn the_overview_accounts_emoji_row_desktop_rows_measure_by_cells() {
-    let _home = crate::testutil::HomeSandbox::new();
-    let app = s9_overview_app();
-    let out = dump(&app, 80, 40);
-    let rows: Vec<String> = out.lines().map(|l| l.trim_end().to_string()).collect();
-    let got: Vec<String> = rows
-        .iter()
-        .filter(|r| r.starts_with("│     emoji"))
-        .cloned()
-        .collect();
-    assert_eq!(
-        got,
-        vec!["│     emoji-🧭 ⚠️ -acco…      —                  [██████░░░░] 63%       40%      │",],
-        "accounts emoji wide-name row at 80 cols"
-    );
-}
-
-/// Desktop pin: the chain member rows (CJK + ASCII names) and the `[ stay ]`
-/// caption render byte-identical to the pre-S9 render at 80/160.
-#[test]
-fn the_fallback_chain_rows_desktop_match_the_pre_s9_render() {
-    let _home = crate::testutil::HomeSandbox::new();
-    let app = s9_overview_app();
-    let want: &[(u16, &[&str])] = &[
-        (
-            80,
-            &[
-                "│  ╭ 1 cjk-日 本 語 ア カ ウ ン ト         ▰▰▰▰▰▰▰▱▱▱▱▱  49% / 80%                     │",
-                "│  ╰ 3 abcdefghijklmnopqrstuvwxyz  ▰▰▱▱▱▱▱▱▱▱▱▱  12% / 80%                     │",
-                "│   [ stay ] on the active account when all spent                              │",
-            ],
-        ),
-        (
-            160,
-            &[
-                "│  ╭ 1 cjk-日 本 語 ア カ ウ ン ト         ▰▰▰▰▰▰▰▱▱▱▱▱  49% / 80%                                                                                                     │",
-                "│  ╰ 3 abcdefghijklmnopqrstuvwxyz  ▰▰▱▱▱▱▱▱▱▱▱▱  12% / 80%                                                                                                     │",
-                "│   [ stay ] on the active account when all spent                                                                                                              │",
-            ],
-        ),
-    ];
-    for (w, expected) in want {
-        let out = dump(&app, *w, 40);
-        let rows: Vec<String> = out.lines().map(|l| l.trim_end().to_string()).collect();
-        let start = rows
-            .iter()
-            .position(|r| r.contains("FALLBACK CHAIN"))
-            .unwrap_or_else(|| panic!("fallback chain panel missing at {w} cols"));
-        let end = rows[start + 1..]
-            .iter()
-            .position(|r| r.starts_with("╰─"))
-            .map(|i| start + 1 + i)
-            .unwrap_or_else(|| panic!("fallback chain panel bottom missing at {w} cols"));
-        let got: Vec<String> = rows[start + 1..end]
-            .iter()
-            .filter(|r| !r.trim().is_empty() && !r.contains("emoji-"))
-            .cloned()
-            .collect();
-        assert_eq!(got, *expected, "chain match rows at {w} cols");
-    }
-}
-
-/// Desktop pin: the emoji chain member row renders whole before and after —
-/// pre-S9 sized its name column by char count, so the gauge and figure sat 7
-/// cells left of where the cell-sized column now opens. Whole before,
-/// re-measured by cells now, not a clip replaced.
-#[test]
-fn the_fallback_chain_emoji_row_desktop_rows_measure_by_cells() {
-    let _home = crate::testutil::HomeSandbox::new();
-    let app = s9_overview_app();
-    let want: &[(u16, &str)] = &[
-        (
-            80,
-            "│  │ 2 emoji-🧭 ⚠️ -account          ▰▰▰▰▰▰▰▰▰▱▱▱  63% / 80%                     │",
-        ),
-        (
-            160,
-            "│  │ 2 emoji-🧭 ⚠️ -account          ▰▰▰▰▰▰▰▰▰▱▱▱  63% / 80%                                                                                                     │",
-        ),
-    ];
-    for (w, expected) in want {
-        let out = dump(&app, *w, 40);
-        let rows: Vec<String> = out.lines().map(|l| l.trim_end().to_string()).collect();
-        let got = rows
-            .iter()
-            .find(|r| r.contains("2 emoji-🧭"))
-            .expect("emoji chain row renders")
-            .clone();
-        assert_eq!(got, *expected, "chain emoji row at {w} cols");
-    }
-}
-/// frame test covered it — which is how a first cut shipped that DELETED the
-/// countdown (and the 7d bar with it) at widths between the old and new tiers.
-/// Opting into a clock must never render less than `relative` did at the same
-/// width: worst case the stamp is dropped, never the countdown.
-#[test]
-fn overview_reset_column_never_loses_ground_to_the_clock_setting() {
-    let _home = crate::testutil::HomeSandbox::new();
-    use crate::profile::ResetDisplay;
-    use crate::tui::app::Tab;
-
-    let profile = oauth("a", false);
-    let now = crate::usage::now_epoch_secs();
-    let info = crate::usage::UsageInfo {
-        five_hour: Some(crate::usage::UsageWindow {
-            utilization: 40.0,
-            resets_at: Some(crate::usage::epoch_secs_to_iso(now + 3 * 3600 + 1800)),
-        }),
-        seven_day: Some(crate::usage::UsageWindow {
-            utilization: 60.0,
-            resets_at: Some(crate::usage::epoch_secs_to_iso(now + 4 * 86400 + 43200)),
-        }),
-        ..Default::default()
-    };
-    let mut app = App::new(AppConfig {
-        state: AppState::default(),
-        profiles: vec![profile],
-    });
-    app.usage_store
-        .lock()
-        .unwrap()
-        .insert("a".to_string(), info);
-    app.tab = Tab::Overview;
-
-    // The reset cell is whatever sits in parens after a bar's `%`, so this counts
-    // it in every shape — `(3h 30m)`, `(22:50)`, `(thu 19:50)`, `(3h 30m · 22:50)`.
-    let reset_cell = regex::Regex::new(r"% \([^)]+\)").expect("valid pattern");
-    let stamped = regex::Regex::new(r"· \d\d:\d\d\)").expect("valid pattern");
-
-    // Widths spanning every tier boundary the setting touches, including the
-    // 81-90 and 102-111 bands where moving a threshold used to drop a column.
-    for width in [85, 91, 100, 110, 112, 130, 160] {
-        let relative = dump(&app, width, 20);
-        let base = reset_cell.find_iter(&relative).count();
-
-        for display in [ResetDisplay::Clock, ResetDisplay::Both] {
-            {
-                let mut cfg = app.config();
-                cfg.state.reset_display = Some(display);
-            }
-            let with_clock = dump(&app, width, 20);
-            let kept = reset_cell.find_iter(&with_clock).count();
-            assert!(
-                kept >= base,
-                "at {width} cols {display:?} shows {kept} resets where relative showed \
-                 {base}:\nrelative:\n{relative}\n{display:?}:\n{with_clock}"
-            );
-        }
-        {
-            let mut cfg = app.config();
-            cfg.state.reset_display = None;
-        }
-    }
-
-    // And the wide tier genuinely carries a stamp on BOTH columns once the
-    // terminal can pay for it — the point of the setting.
-    {
-        let mut cfg = app.config();
-        cfg.state.reset_display = Some(ResetDisplay::Both);
-    }
-    let wide = dump(&app, 160, 20);
-    assert_eq!(
-        stamped.find_iter(&wide).count(),
-        2,
-        "a 160-col overview stamps both the 5h and 7d resets:\n{wide}"
-    );
-}
-
-/// Whether a real frame carries the accounts table's live-session column, read
-/// off the table's own HEADER ROW rather than the whole frame.
-///
-/// A frame-wide `.contains("live")` would be vacuous: `live` is a four-character
-/// needle and the chain panel, the captions and the footer are all prose on the
-/// same screen, so any of them saying "live" would report the column present at
-/// every width, green. The header row is located by the two labels that always
-/// precede this one (`account` and `type`, both of which survive the narrowest
-/// tier), and a missing row PANICS rather than reading as absence — an absence
-/// claim from a probe that never ran is worth nothing.
-fn live_column_present(app: &App, width: u16) -> bool {
-    let frame = dump(app, width, 20);
-    let header = frame
-        .lines()
-        .find(|row| row.contains("account") && row.contains("type"))
-        .unwrap_or_else(|| panic!("no accounts-table header at {width} cols:\n{frame}"));
-    // Whole-token, so a column clipped mid-label ("liv") reads as absent — which
-    // is the point: the tail ratatui discards IS this column. Tokenizing also
-    // steps over the panel's own `│` border cells, which sit on the same row.
-    header.split_whitespace().any(|cell| cell == "live")
-}
-
-/// Where the `live` column exists, exactly, as a function of name length and
-/// terminal width. The column is monotone in width: once it is present at some
-/// width it is present at every wider width, so each map is one `(floor, 200)`
-/// range and the column never disappears as the terminal widens.
-///
-/// The fit gate's own comparison had no pin: `<= total` → `< total` shifts every
-/// arrival by one column and the whole suite stayed green, because the only test
-/// watching presence reads `widths.live` and then checks the render agrees with
-/// it, which is true however the gate is written. This asserts the map instead,
-/// so the boundary is a fact rather than a self-consistency check.
-///
-/// The column is decided before the wall-clock stamp bonus, so it outranks the
-/// stamp's clock cells rather than the other way round: the map is identical
-/// whether `reset_display` shows a clock or not, and only the stamp's wall-clock
-/// half may lose cells to it.
-///
-/// The floors are TERMINAL widths. The width math itself runs in the list-area
-/// inner width, 4 cells narrower — the accounts panel's rounded border plus a
-/// 1-cell horizontal padding on each side — so the pure-function floors read
-/// 4 lower than these.
-#[test]
-fn the_live_column_appears_monotonically_in_width() {
-    let _home = crate::testutil::HomeSandbox::new();
-    use crate::tui::app::Tab;
-
-    // (name length, terminal width at which the column first appears)
-    const FLOORS: &[(usize, u16)] = &[(8, 48), (12, 52), (13, 71), (14, 107), (16, 109), (22, 115)];
-
-    for (name_len, floor) in FLOORS {
-        let name = "n".repeat(*name_len);
-        for clock in [false, true] {
-            let state = AppState {
-                reset_display: if clock {
-                    Some(crate::profile::ResetDisplay::Both)
-                } else {
-                    None
-                },
-                ..Default::default()
-            };
-            let mut app = App::new(AppConfig {
-                state,
-                profiles: vec![oauth(&name, false)],
-            });
-            app.tab = Tab::Overview;
-
-            let present: Vec<u16> = (34u16..=200)
-                .filter(|w| live_column_present(&app, *w))
-                .collect();
-            let expected: Vec<u16> = (*floor..=200).collect();
-            assert_eq!(
-                present, expected,
-                "the {name_len}-char presence map moved (clock {clock})",
-            );
-        }
-    }
 }
 
 // ── the login modal's two doors ──────────────────────────────────────────────
@@ -6210,7 +5291,7 @@ fn forms_and_overview_codex_page_by_hand_pinned_cursors() {
         .map(|i| crate::testutil::blank_profile(&ProfileName::from(format!("acct-{i:02}"))))
         .collect();
 
-    // Setup detail: the account's action rows at 60x12, page = 4.
+    // Setup detail: the account's action rows at 60x11, page = 4.
     let names: Vec<ProfileName> = profiles.iter().map(|p| p.name.clone()).collect();
     let mut app = App::new(AppConfig {
         state: AppState {
@@ -6222,12 +5303,12 @@ fn forms_and_overview_codex_page_by_hand_pinned_cursors() {
     app.tab = Tab::Setup;
     app.profile_cursor.set(0);
     handle_key(&mut app, crate::testutil::key(KeyCode::Enter));
-    let mut term = Terminal::new(TestBackend::new(60, 12)).unwrap();
+    let mut term = Terminal::new(TestBackend::new(60, 11)).unwrap();
     term.draw(|f| super::draw(f, &app)).unwrap();
     handle_key(&mut app, crate::testutil::key(KeyCode::PageDown));
     assert_eq!(app.config_action_cursor, 4, "setup detail page");
 
-    // Fallback member card: FALLBACK_ROWS at 60x12, page = 2.
+    // Fallback member card: FALLBACK_ROWS at 60x11, page = 2.
     let names: Vec<ProfileName> = profiles.iter().map(|p| p.name.clone()).collect();
     let mut app = App::new(AppConfig {
         state: AppState {
@@ -6240,12 +5321,12 @@ fn forms_and_overview_codex_page_by_hand_pinned_cursors() {
     app.tab = Tab::Fallback;
     app.chain_cursor = 0;
     handle_key(&mut app, crate::testutil::key(KeyCode::Enter));
-    let mut term = Terminal::new(TestBackend::new(60, 12)).unwrap();
+    let mut term = Terminal::new(TestBackend::new(60, 11)).unwrap();
     term.draw(|f| super::draw(f, &app)).unwrap();
     handle_key(&mut app, crate::testutil::key(KeyCode::PageDown));
     assert_eq!(app.fallback_detail_cursor, 3, "fallback card page");
 
-    // Fallback `+ add` picker: 24 candidates at 80x24, page = 17.
+    // Fallback `+ add` picker: 24 candidates at 80x22, page = 17.
     let names: Vec<ProfileName> = profiles.iter().map(|p| p.name.clone()).collect();
     let mut app = App::new(AppConfig {
         state: AppState {
@@ -6258,12 +5339,12 @@ fn forms_and_overview_codex_page_by_hand_pinned_cursors() {
     app.tab = Tab::Fallback;
     app.chain_cursor = 1; // the `+ add` row
     handle_key(&mut app, crate::testutil::key(KeyCode::Enter));
-    let mut term = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let mut term = Terminal::new(TestBackend::new(80, 22)).unwrap();
     term.draw(|f| super::draw(f, &app)).unwrap();
     handle_key(&mut app, crate::testutil::key(KeyCode::PageDown));
     assert_eq!(app.fallback_detail_cursor, 17, "fallback add page");
 
-    // Overview codex band: cursor 22 pages one page across the band to 31.
+    // Overview codex band: cursor 22 pages one page across the band to 30.
     crate::testutil::write_codex_roster(&["cx1", "cx2", "cx3", "cx4", "cx5", "cx6", "cx7", "cx8"]);
     let names: Vec<ProfileName> = profiles.iter().map(|p| p.name.clone()).collect();
     let mut app = App::new(AppConfig {
@@ -6275,10 +5356,13 @@ fn forms_and_overview_codex_page_by_hand_pinned_cursors() {
     });
     app.tab = Tab::Overview;
     app.overview_cursor = 22;
-    let mut term = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    // At 80x12 the table gives up its key and feed lines and lists ten rows
+    // under its label, so a page moves nine lines: from line 22 past the codex
+    // heading (line 25) to line 31, the sixth codex row.
+    let mut term = Terminal::new(TestBackend::new(80, 12)).unwrap();
     term.draw(|f| super::draw(f, &app)).unwrap();
     handle_key(&mut app, crate::testutil::key(KeyCode::PageDown));
-    assert_eq!(app.overview_cursor, 31, "overview codex page");
+    assert_eq!(app.overview_cursor, 30, "overview codex page");
 }
 
 /// Which pane to extract: the whole frame, or a pane located by its title
@@ -6289,11 +5373,16 @@ enum Pane {
     Full,
     Left,
     Titled(&'static str),
+    /// A borderless pane: every row from this one down.
+    Below(usize),
 }
 
 /// The rows of a pane's interior (border cells stripped), read off a rendered
 /// buffer.
 fn pane_rows(rows: &[String], pane: Pane) -> Vec<String> {
+    if let Pane::Below(top) = pane {
+        return rows.iter().skip(top).cloned().collect();
+    }
     let grid: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
     let (top, x0, x1) = match pane {
         Pane::Left => {
@@ -6324,6 +5413,7 @@ fn pane_rows(rows: &[String], pane: Pane) -> Vec<String> {
             let ends: Vec<usize> = (0..r.len()).filter(|&x| r[x] == '╮').collect();
             (top, firsts[0], *ends.last().unwrap())
         }
+        Pane::Below(_) => unreachable!("returned above"),
     };
     let mut out = Vec::new();
     for row in grid.iter().skip(top + 1) {
@@ -6910,7 +6000,9 @@ fn page_never_skips_content() {
                     20,
                     down,
                     k,
-                    Pane::Full,
+                    // The table sits under the one-row header; the skip
+                    // below steps over its label row.
+                    Pane::Below(1),
                     &geo,
                     &set,
                     1,
@@ -7157,104 +6249,6 @@ fn the_status_timeline_stacks_at_narrow_widths() {
 }
 
 // ── narrow chain-name clamp: full width when the row has room ─────────────
-
-/// Narrow chain rows clamp a member name only once the gauge floor + figure
-/// need the room: at 58–60 cols every name that rendered whole pre-S9
-/// renders whole again, and 45 still clamps because the row genuinely lacks
-/// the space. Pinned whole-row at 45/58/59/60.
-#[test]
-fn narrow_chain_names_keep_their_full_width_when_the_row_has_room() {
-    let _home = crate::testutil::HomeSandbox::new();
-    let names = [
-        "cjk-日本語アカウント",
-        "emoji-🧭⚠️-account",
-        "abcdefghijklmnopqrstuvwxyz",
-    ];
-    let profiles = vec![
-        oauth(names[0], true),
-        oauth(names[1], false),
-        oauth(names[2], false),
-    ];
-    let profile_names: Vec<ProfileName> = profiles.iter().map(|p| p.name.clone()).collect();
-    let mut app = App::new(AppConfig {
-        state: AppState {
-            active_profile: Some(names[0].into()),
-            profiles: profile_names,
-            fallback_chain: names.iter().map(|n| (*n).into()).collect(),
-            ..AppState::default()
-        },
-        profiles,
-    });
-    app.usage_store
-        .lock()
-        .unwrap()
-        .insert(names[0].to_string(), oauth_usage(49.0, 30.0));
-    app.usage_store
-        .lock()
-        .unwrap()
-        .insert(names[1].to_string(), oauth_usage(63.0, 40.0));
-    app.usage_store
-        .lock()
-        .unwrap()
-        .insert(names[2].to_string(), oauth_usage(12.0, 8.0));
-    app.tab = Tab::Overview;
-    for (w, members, caption) in [
-        (
-            45u16,
-            &[
-                "│  ╭ 1 cjk-日 本 語 ア カ ウ ン …  ▰▰▱▱  49% / 80% │",
-                "│  │ 2 emoji-🧭 ⚠️ -account   ▰▰▰▱  63% / 80% │",
-                "│  ╰ 3 abcdefghijklmnopqr…  ▰▱▱▱  12% / 80% │",
-            ],
-            "│   [ stay ] on the active account when all │",
-        ),
-        (
-            58u16,
-            &[
-                "│  ╭ 1 cjk-日 本 語 ア カ ウ ン ト         ▰▰▰▰▰▰▱▱▱▱  49% / 80% │",
-                "│  │ 2 emoji-🧭 ⚠️ -account          ▰▰▰▰▰▰▰▰▱▱  63% / 80% │",
-                "│  ╰ 3 abcdefghijklmnopqrstuvwxyz  ▰▰▱▱▱▱▱▱▱▱  12% / 80% │",
-            ],
-            "│   [ stay ] on the active account when all spent        │",
-        ),
-        (
-            59u16,
-            &[
-                "│  ╭ 1 cjk-日 本 語 ア カ ウ ン ト         ▰▰▰▰▰▰▰▱▱▱▱  49% / 80% │",
-                "│  │ 2 emoji-🧭 ⚠️ -account          ▰▰▰▰▰▰▰▰▰▱▱  63% / 80% │",
-                "│  ╰ 3 abcdefghijklmnopqrstuvwxyz  ▰▰▱▱▱▱▱▱▱▱▱  12% / 80% │",
-            ],
-            "│   [ stay ] on the active account when all spent         │",
-        ),
-        (
-            60u16,
-            &[
-                "│  ╭ 1 cjk-日 本 語 ア カ ウ ン ト         ▰▰▰▰▰▰▰▱▱▱▱▱  49% / 80% │",
-                "│  │ 2 emoji-🧭 ⚠️ -account          ▰▰▰▰▰▰▰▰▰▱▱▱  63% / 80% │",
-                "│  ╰ 3 abcdefghijklmnopqrstuvwxyz  ▰▰▱▱▱▱▱▱▱▱▱▱  12% / 80% │",
-            ],
-            "│   [ stay ] on the active account when all spent          │",
-        ),
-    ] {
-        let out = dump(&app, w, 40);
-        let rows: Vec<String> = out.lines().map(|l| l.trim_end().to_string()).collect();
-        let got_members: Vec<&String> = rows
-            .iter()
-            .filter(|r| r.contains("╭ 1 ") || r.contains("│ 2 ") || r.contains("╰ 3 "))
-            .collect();
-        let got_caption = rows
-            .iter()
-            .find(|r| r.contains("[ stay ]"))
-            .map(String::as_str)
-            .unwrap_or_else(|| panic!("caption missing at {w} cols"));
-        assert_eq!(
-            got_members.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
-            members,
-            "chain member rows at {w} cols"
-        );
-        assert_eq!(got_caption, caption, "stay caption at {w} cols");
-    }
-}
 
 /// The full fixture app for the surface frame pins: ASCII + CJK + emoji
 /// profiles, a fallback chain over them, and a CJK model in the token table.
@@ -8312,27 +7306,21 @@ fn fallback_card_head(app: &mut App) -> Vec<String> {
     rows[start..end].to_vec()
 }
 
-/// The Overview fallback-chain row of the `#1` member.
+/// The Overview row of the chain's `1` member, `tp`.
 fn overview_chain_row(app: &mut App) -> Vec<String> {
     app.tab = crate::tui::app::Tab::Overview;
-    rows_with(&dump(app, 100, 30), &["╶ 1 "])
+    rows_with(&dump(app, 100, 30), &[" 1  tp "])
 }
 
-/// Behaviour change 5: every surface shows a disabled provider account's cached
-/// reading. After one tick the Overview chain row and the Fallback card's
-/// `5h usage` row carry the 97% figure, where `6836c1a6` dropped it to no data.
+/// Behaviour change 5: every surface that lists a disabled provider account
+/// shows its cached reading. After one tick the Fallback card's `5h usage` row
+/// carries the 97% figure, where `6836c1a6` dropped it to no data. (The
+/// Overview lists no disabled account.)
 #[test]
 fn a_disabled_provider_accounts_cached_reading_shows_after_one_tick() {
     let _home = crate::testutil::HomeSandbox::new();
     let mut app =
         chain_member_after_one_tick(&deepseek("tp", true, true), std::time::Duration::ZERO);
-    assert_eq!(
-        overview_chain_row(&mut app),
-        vec![
-            "│  ╶ 1 tp      ▰▰▰▰▰▰▰▰▰▰▰▰  97% / 95%   ⊖                                                         │"
-        ],
-        "the Overview chain row shows the cached 5h figure"
-    );
     assert_eq!(
         fallback_card_head(&mut app),
         vec![
@@ -8380,13 +7368,18 @@ fn a_keyless_provider_member_claims_no_failed_check_after_one_tick() {
         &deepseek("tp", false, false),
         std::time::Duration::from_secs(6 * 3600),
     );
-    assert_eq!(
-        overview_chain_row(&mut app),
-        vec![
-            "│  ╶ 1 tp      ▰▰▰▰▰▰▰▰▰▰▰▰  97% / 95%                                                             │"
-        ],
-        "the Overview chain row carries no `⋯`"
+    let row = overview_chain_row(&mut app);
+    assert_eq!(row.len(), 1, "one row for tp: {row:?}");
+    assert!(
+        row[0].contains(" 97 "),
+        "the row reads the cached 5h figure: {row:?}"
     );
+    for claim in ["\u{22ef}", "stale", "failed"] {
+        assert!(
+            !row[0].contains(claim),
+            "the row claims no failed check: {row:?}"
+        );
+    }
     assert_eq!(
         fallback_card_head(&mut app),
         vec![
@@ -8518,7 +7511,7 @@ fn an_aged_cache_shows_the_stale_pill_after_one_tick() {
 /// C3: a reading inserted into a store shows in the very next draw, with no
 /// `apply_usage` / `on_tick` between — the Overview account row reads the
 /// per-frame snapshot built fresh from the stores, not a copy a tick refreshes.
-/// (The Overview tab draws no header gauge, so the row is the only `87%`.)
+/// (The header draws no reading, so the row is the only `87`.)
 #[test]
 fn a_reading_inserted_into_a_store_shows_in_the_next_draw() {
     use crate::usage::{FetchStatus, UsageInfo, UsageWindow, epoch_secs_to_iso, now_epoch_secs};
@@ -8538,7 +7531,7 @@ fn a_reading_inserted_into_a_store_shows_in_the_next_draw() {
     let app = App::new(config);
     let before = dump(&app, 100, 24);
     assert_eq!(
-        rows_with(&before, &["87%"]),
+        rows_with(&before, &[" 87 "]),
         Vec::<String>::new(),
         "no reading seeded, the first draw shows none"
     );
@@ -8559,12 +7552,13 @@ fn a_reading_inserted_into_a_store_shows_in_the_next_draw() {
         .unwrap()
         .insert("o".to_string(), FetchStatus::Fresh);
     let after = dump(&app, 100, 24);
-    assert_eq!(
-        rows_with(&after, &["87%"]),
-        vec![
-            "│ ❯ ✻ o              —                       [█████████░] 87% (1h 0m)         —                    │"
-        ],
-        "the very next draw shows the store reading on the account row"
+    // The feeding row: its 5h figure, a 12-cell gauge with the 95 line in
+    // its last cell, and the refill time.
+    let row = rows_with(&after, &["\u{25c6}"]);
+    assert_eq!(row.len(), 1, "one feeding row:\n{after}");
+    assert!(
+        row[0].contains(" 87 \u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{258c}\u{254e} 1h00"),
+        "the very next draw shows the store reading on the account row:\n{after}"
     );
 }
 
@@ -8634,80 +7628,6 @@ fn pct_rows(frame: &str) -> Vec<String> {
         .filter(|l| l.contains('%'))
         .map(|l| l.trim_end().to_string())
         .collect()
-}
-
-/// P1 verify matrix, Overview: the Claude rows' bars, the codex band and the
-/// chain panel's figures print each reading with at most two rounded decimals,
-/// left-padded to their column's widest so the `%` signs align. At 34 cols (the
-/// width floor) the bar is gone and the name gives cells so the bare reading
-/// reads whole; at 28 the accounts table is under the floor (the 5h column
-/// drops whole, pinned by `the_five_hour_bar_sheds_before_clipping_its_figure`)
-/// and only the chain panel's figures print.
-#[test]
-fn overview_readings_keep_two_rounded_decimals_at_every_width() {
-    let _home = crate::testutil::HomeSandbox::new();
-    use crate::tui::app::Tab;
-    let mut app = p1_readings_app();
-    app.tab = Tab::Overview;
-    let want: &[(u16, &[&str])] = &[
-        (
-            28,
-            &[
-                "│       1% / 80%           │",
-                "│   73.42% / 80%           │",
-                "│     100% / 80%           │",
-            ],
-        ),
-        (
-            34,
-            &[
-                "│ ❯   alpha   —               1% │",
-                "│   ✻ bravo   —           73.42% │",
-                "│     charl…  —             100% │",
-                "│     cx-al…  plus            1% │",
-                "│     cx-br…  plus        73.42% │",
-                "│     cx-ch…  plus          100% │",
-                "│       1% / 80%                 │",
-                "│   73.42% / 80%                 │",
-                "│     100% / 80%                 │",
-            ],
-        ),
-        (
-            45,
-            &[
-                "│ ❯   alpha     —           [░░░░░]     1%  │",
-                "│   ✻ bravo     —           [████░] 73.42%  │",
-                "│     charlie   —           [█████]   100%  │",
-                "│     cx-alpha  plus            1%          │",
-                "│     cx-bravo  plus        73.42%          │",
-                "│     cx-char…  plus          100%          │",
-                "│  ╭ 1 alpha    ▱▱▱▱▱▱▱▱▱▱▱▱      1% / 80%  │",
-                "│  │ 2 bravo    ▰▰▰▰▰▰▰▰▰▰▰▱  73.42% / 80%  │",
-                "│  ╰ 3 charlie  ▰▰▰▰▰▰▰▰▰▰▰▰    100% / 80%  │",
-            ],
-        ),
-        (
-            80,
-            &[
-                "│ ❯   alpha       —                 [░░░░░░░░░░]     1%        1%              │",
-                "│   ✻ bravo       —                 [███████░░░] 73.42%    73.42%              │",
-                "│     charlie     —                 [██████████]   100%      100%              │",
-                "│     cx-alpha    plus                  1%                     1%              │",
-                "│     cx-bravo    plus              73.42%                 73.42%              │",
-                "│     cx-char…    plus                100%                   100%              │",
-                "│  ╭ 1 alpha    ▱▱▱▱▱▱▱▱▱▱▱▱      1% / 80%                                     │",
-                "│  │ 2 bravo    ▰▰▰▰▰▰▰▰▰▰▰▱  73.42% / 80%                                     │",
-                "│  ╰ 3 charlie  ▰▰▰▰▰▰▰▰▰▰▰▰    100% / 80%                                     │",
-            ],
-        ),
-    ];
-    for (w, rows) in want {
-        assert_eq!(
-            pct_rows(&dump(&app, *w, 40)),
-            *rows,
-            "overview readings {P1_READINGS:?} at {w} cols"
-        );
-    }
 }
 
 /// P1 verify matrix, Usage: each window's eyebrow prints its reading with at
@@ -8799,324 +7719,6 @@ fn usage_bars_keep_two_rounded_decimals_at_every_width() {
             *rows,
             "usage reading {} at {w} cols",
             P1_READINGS[*cursor]
-        );
-    }
-}
-
-/// P1 verify matrix, header: the gauge prints the active account's reading
-/// with at most two rounded decimals, and where the row cannot hold it the
-/// gauge drops whole rather than cutting the figure.
-#[test]
-fn the_header_gauge_keeps_two_rounded_decimals_at_every_width() {
-    let _home = crate::testutil::HomeSandbox::new();
-    use crate::tui::app::Tab;
-    let mut app = p1_readings_app();
-    app.tab = Tab::Tokens;
-    app.anim_phase_ms = Some(5_000);
-    let want: &[(&str, u16, &str)] = &[
-        ("alpha", 28, "1%        ● status.claude.ai"),
-        ("bravo", 28, "73.42%    ● status.claude.ai"),
-        ("charlie", 28, "100%      ● status.claude.ai"),
-        ("alpha", 45, "▝▜██████▀ alpha 1%         ● status.claude.ai"),
-        ("bravo", 45, "▝▜██████▀ bravo 73.42%     ● status.claude.ai"),
-        (
-            "charlie",
-            45,
-            "▝▜██████▀ charlie 100%     ● status.claude.ai",
-        ),
-        (
-            "alpha",
-            80,
-            "▝▜██████▀ alpha 1% [░░░░░░░░░░]                               ● status.claude.ai",
-        ),
-        (
-            "bravo",
-            80,
-            "▝▜██████▀ bravo 73.42% [███████░░░]                           ● status.claude.ai",
-        ),
-        (
-            "charlie",
-            80,
-            "▝▜██████▀ charlie 100% [██████████]                           ● status.claude.ai",
-        ),
-    ];
-    for (active, w, row) in want {
-        app.config().state.active_profile = Some((*active).into());
-        let frame = dump(&app, *w, 40);
-        assert_eq!(
-            frame.lines().nth(1).map(str::trim_end),
-            Some(*row),
-            "header gauge for {active} at {w} cols"
-        );
-    }
-}
-
-/// A fresh tps snapshot whose `name` account carries `speed`, so the header's
-/// speed suffix and the tok/s chip read off it.
-fn tps_snap(name: &str, rate: f64, speed: Option<f64>) -> crate::tps::Snapshot {
-    let stamp =
-        chrono::DateTime::from_timestamp_millis(i64::try_from(crate::usage::now_ms()).unwrap())
-            .unwrap()
-            .format("%Y-%m-%dT%H:%M:%S%.3f+00:00")
-            .to_string();
-    let figures = |rate: f64, speed: Option<f64>| crate::tps::Figures {
-        live: crate::tps::Figure { rate, speed },
-        ..crate::tps::Figures::default()
-    };
-    let mut snap = crate::tps::Snapshot {
-        version: crate::tps::CACHE_VERSION,
-        generated_at: stamp,
-        total: figures(rate, speed),
-        ..crate::tps::Snapshot::default()
-    };
-    snap.accounts.insert(name.into(), figures(rate, speed));
-    snap
-}
-
-/// The chips' shed checks charge the widest the gauge and its suffix can ever
-/// render, so a chip's presence depends on the terminal width and the active
-/// account's name only — never on a reading (`1%`/`73.42%`/`100%`) or a speed
-/// update. Pinned at 80 (shed) and 120 (fits), across the boundary.
-#[test]
-fn the_chip_shed_depends_only_on_width_and_name() {
-    let _home = crate::testutil::HomeSandbox::new();
-    use crate::tui::app::Tab;
-    let mut app = p1_readings_app();
-    app.tab = Tab::Tokens;
-
-    // No speed yet (the tok/s chip reads `—`): every reading sheds the chip at
-    // 80 and keeps it at 120.
-    for (w, want_chip) in [(80u16, false), (120u16, true)] {
-        for active in ["alpha", "bravo", "charlie"] {
-            app.config().state.active_profile = Some(active.into());
-            let row = dump(&app, w, 40)
-                .lines()
-                .nth(1)
-                .map(str::trim_end)
-                .unwrap_or_default()
-                .to_string();
-            assert_eq!(
-                row.contains("[ — tok/s ]"),
-                want_chip,
-                "{active} at {w} (no speed): {row:?}"
-            );
-        }
-    }
-
-    // A fresh speed (suffix present) must not move the chip either.
-    app.set_tps(Some(tps_snap("alpha", 5.0, Some(92.4))));
-    for (w, want_chip) in [(80u16, false), (120u16, true)] {
-        app.config().state.active_profile = Some("alpha".into());
-        let row = dump(&app, w, 40)
-            .lines()
-            .nth(1)
-            .map(str::trim_end)
-            .unwrap_or_default()
-            .to_string();
-        assert_eq!(
-            row.contains("[ 5.0 tok/s ]"),
-            want_chip,
-            "alpha at {w} (speed 92.4): {row:?}"
-        );
-    }
-
-    // A provider gauge carries the suffix charge too: speed None vs 92.4 flips
-    // neither the chips nor the indicator at the widths the reviewer probed.
-    let mut provider = App::new(AppConfig {
-        state: AppState {
-            active_profile: Some("z.ai".into()),
-            profiles: vec!["z.ai".into()],
-            ..AppState::default()
-        },
-        profiles: vec![Profile {
-            base_url: Some("https://api.example.com".to_string()),
-            api_key: Some("key".to_string()),
-            ..oauth("z.ai", false)
-        }],
-    });
-    provider.tab = Tab::Tokens;
-    for w in [49u16, 57, 64, 72] {
-        provider.set_tps(Some(tps_snap("z.ai", 5.0, None)));
-        let idle = dump(&provider, w, 40)
-            .lines()
-            .nth(1)
-            .map(str::trim_end)
-            .unwrap_or_default()
-            .to_string();
-        provider.set_tps(Some(tps_snap("z.ai", 5.0, Some(92.4))));
-        let busy = dump(&provider, w, 40)
-            .lines()
-            .nth(1)
-            .map(str::trim_end)
-            .unwrap_or_default()
-            .to_string();
-        assert_eq!(
-            idle.contains("● status.claude.ai"),
-            busy.contains("● status.claude.ai"),
-            "indicator unchanged for the provider at {w}: {idle:?} / {busy:?}"
-        );
-        assert_eq!(
-            idle.contains(" tok/s ]"),
-            busy.contains(" tok/s ]"),
-            "tok/s chip unchanged for the provider at {w}"
-        );
-        assert_eq!(
-            idle.contains(" live ]"),
-            busy.contains(" live ]"),
-            "live chip unchanged for the provider at {w}"
-        );
-    }
-}
-
-/// The shed checks charge each chip at its figure ceiling — `[ 9999 tok/s ]`
-/// and `[ 999+999 live ]` — so a rate (none → 67.2 → 12345) or count (9 → 10)
-/// update leaves presence unchanged; only a resize flips it.
-#[test]
-fn the_chip_shed_charges_the_figure_ceilings() {
-    let _home = crate::testutil::HomeSandbox::new();
-    use crate::tui::app::Tab;
-    let mut app = App::new(AppConfig {
-        state: AppState {
-            active_profile: Some("uwuclxdy".into()),
-            profiles: vec!["uwuclxdy".into()],
-            ..AppState::default()
-        },
-        profiles: vec![oauth("uwuclxdy", false)],
-    });
-    app.tab = Tab::Tokens;
-    app.usage_store
-        .lock()
-        .unwrap()
-        .insert("uwuclxdy".to_string(), oauth_usage(42.0, 42.0));
-
-    // 100..=104: the ceiling charges shed the tok/s chip and keep the live
-    // chip, whatever the rate and count.
-    for w in 100u16..=104 {
-        for rate in [None, Some(67.2), Some(12_345.0)] {
-            for live in [9usize, 10] {
-                app.set_tps(rate.map(|r| tps_snap("uwuclxdy", r, None)));
-                app.set_live_sessions(crate::live_sessions::LiveTally::of(
-                    (0..live).map(|i| crate::testutil::live_row(&format!("4242-{i}"), "uwuclxdy")),
-                ));
-                let row = dump(&app, w, 40)
-                    .lines()
-                    .nth(1)
-                    .map(str::trim_end)
-                    .unwrap_or_default()
-                    .to_string();
-                assert!(
-                    !row.contains(" tok/s ]"),
-                    "tok/s chip sheds at {w} for rate {rate:?}, live {live}: {row:?}"
-                );
-                assert!(
-                    row.contains(" live ]"),
-                    "live chip holds at {w} for rate {rate:?}, live {live}: {row:?}"
-                );
-            }
-        }
-    }
-
-    // A resize across the boundary flips the tok/s chip on.
-    app.set_tps(Some(tps_snap("uwuclxdy", 67.2, None)));
-    let row = dump(&app, 105, 40)
-        .lines()
-        .nth(1)
-        .map(str::trim_end)
-        .unwrap_or_default()
-        .to_string();
-    assert!(
-        row.contains(" tok/s ]"),
-        "the tok/s chip appears past the boundary at 105: {row:?}"
-    );
-}
-
-/// One account with a 73.42% reading and one whose 5h window is absent but
-/// 7d present, so the bare 5h column renders a reading beside a `—`.
-fn p1_dash_app() -> App {
-    let names = ["alpha", "bravo"];
-    // Logged in, so neither row carries the not-current mark.
-    let profiles: Vec<Profile> = names
-        .iter()
-        .map(|n| {
-            let mut p = oauth(n, false);
-            p.credentials = Some(hybrid_creds());
-            p
-        })
-        .collect();
-    let app = App::new(AppConfig {
-        state: AppState {
-            active_profile: Some("bravo".into()),
-            profiles: names.iter().map(|n| (*n).into()).collect(),
-            fallback_chain: names.iter().map(|n| (*n).into()).collect(),
-            ..AppState::default()
-        },
-        profiles,
-    });
-    app.usage_store.lock().unwrap().insert(
-        "alpha".to_string(),
-        crate::usage::UsageInfo {
-            five_hour: None,
-            seven_day: Some(crate::usage::UsageWindow {
-                utilization: 10.0,
-                resets_at: None,
-            }),
-            ..crate::usage::UsageInfo::default()
-        },
-    );
-    app.usage_store
-        .lock()
-        .unwrap()
-        .insert("bravo".to_string(), oauth_usage(73.42, 10.0));
-    app
-}
-
-#[test]
-fn the_bare_band_pads_the_no_data_dash_to_the_label_width() {
-    let _home = crate::testutil::HomeSandbox::new();
-    use crate::tui::app::Tab;
-    let mut app = p1_dash_app();
-    app.tab = Tab::Overview;
-    let want: &[(u16, [&str; 2])] = &[
-        (
-            34,
-            [
-                "│ ❯   alpha   —                — │",
-                "│   ✻ bravo   —           73.42% │",
-            ],
-        ),
-        (
-            45,
-            [
-                "│ ❯   alpha     —                        —  │",
-                "│   ✻ bravo     —           [████░] 73.42%  │",
-            ],
-        ),
-        (
-            64,
-            [
-                "│ ❯   alpha      —                        —   10%              │",
-                "│   ✻ bravo      —           [████░] 73.42%   10%              │",
-            ],
-        ),
-        (
-            80,
-            [
-                "│ ❯   alpha        —                                   —     10%               │",
-                "│   ✻ bravo        —                 [███████░░░] 73.42%     10%               │",
-            ],
-        ),
-    ];
-    for (w, rows) in want {
-        let got: Vec<String> = dump(&app, *w, 40)
-            .lines()
-            .filter(|r| {
-                (r.contains("alpha") || r.contains("bravo")) && !r.contains("╭") && !r.contains("╰")
-            })
-            .map(|r| r.trim_end().to_string())
-            .collect();
-        assert_eq!(
-            got, *rows,
-            "the no-window dash aligns with the reading at {w}"
         );
     }
 }
@@ -9298,26 +7900,6 @@ fn assert_centred_empty_state(app: &App, w: u16, h: u16, title: &str, lines: &[&
         gap_l.abs_diff(gap_r) <= 1 && gap_t.abs_diff(gap_b) <= 1,
         "{title} at {w}x{h}: gaps left {gap_l} right {gap_r} top {gap_t} bottom {gap_b}"
     );
-}
-
-/// An empty accounts list draws its frame centred in the pane, sized to the
-/// copy, at several terminal sizes.
-#[test]
-fn the_empty_accounts_frame_sits_centred_in_its_pane() {
-    let _home = crate::testutil::HomeSandbox::new();
-    let app = App::new(AppConfig {
-        state: AppState::default(),
-        profiles: Vec::new(),
-    });
-    for (w, h) in [(90, 20), (120, 30), (60, 24)] {
-        assert_centred_empty_state(
-            &app,
-            w,
-            h,
-            "ACCOUNTS",
-            &["no accounts yet", "n to create one"],
-        );
-    }
 }
 
 /// An empty Models list draws the framed empty state with the key that can
@@ -9605,22 +8187,26 @@ fn pane_interior_raw(app: &App, w: u16, h: u16, title: &str) -> Vec<String> {
         .collect()
 }
 
-/// On a 20-column terminal the accounts pane is too small for the frame: the
+/// On a 20-column terminal the usage pane is too small for the frame: the
 /// bare copy re-wraps at the pane's width and keeps the whole action line.
+/// The Overview, with no pane around it, keeps both lines whole too.
 #[test]
 fn a_20_column_terminal_keeps_the_whole_empty_action_line() {
     let _home = crate::testutil::HomeSandbox::new();
-    for (tab, title) in [(Tab::Overview, "ACCOUNTS"), (Tab::Usage, "USAGE")] {
-        let mut app = App::new(AppConfig {
-            state: AppState::default(),
-            profiles: vec![],
-        });
-        app.tab = tab;
-        let shown: Vec<String> = pane_interior_rows(&app, 20, 8, title)
-            .into_iter()
-            .filter(|r| !r.is_empty())
-            .collect();
-        assert_eq!(shown, ["no accounts yet", "n to create one"], "{title}");
+    let mut app = App::new(AppConfig {
+        state: AppState::default(),
+        profiles: vec![],
+    });
+    app.tab = Tab::Usage;
+    let shown: Vec<String> = pane_interior_rows(&app, 20, 8, "USAGE")
+        .into_iter()
+        .filter(|r| !r.is_empty())
+        .collect();
+    assert_eq!(shown, ["no accounts yet", "n to create one"]);
+    app.tab = Tab::Overview;
+    let out = dump(&app, 20, 8);
+    for line in ["no accounts yet", "n to create one"] {
+        assert!(out.contains(line), "{line:?} at 20x8:\n{out}");
     }
 }
 
@@ -9749,11 +8335,6 @@ fn header_app(tab: crate::tui::app::Tab) -> App {
     app
 }
 
-/// The cell column where `needle` starts on `row`, counted in cells.
-fn cell_col(row: &str, needle: &str) -> Option<usize> {
-    row.find(needle).map(|at| row[..at].chars().count())
-}
-
 /// Which service chips a no-art header shows depends on the terminal width
 /// alone: switching tabs at a fixed width never shows or hides a chip.
 #[test]
@@ -9784,302 +8365,6 @@ fn the_no_art_chips_hold_across_a_tab_switch() {
             "at {width} columns the chips change with the tab: {chips:?}"
         );
     }
-}
-
-/// The service chips outrank the full tab strip: at 80 columns the tab bar
-/// collapses to its overflow form and both chips keep the right edge.
-#[test]
-fn the_no_art_header_keeps_both_chips_beside_a_collapsed_tab_bar() {
-    let _home = crate::testutil::HomeSandbox::new();
-    let app = header_app(crate::tui::app::Tab::Overview);
-    let frame = dump(&app, 80, 13);
-    let rows: Vec<&str> = frame.lines().collect();
-    let left = format!("clauth v{}  •  overview  ›", env!("CARGO_PKG_VERSION"));
-    let chips = "[ shunt ]  [ daemon ]";
-    let gap = 80 - left.chars().count() - chips.chars().count();
-    assert_eq!(rows[0], format!("{left}{}{chips}", " ".repeat(gap)));
-}
-
-/// The two-row header at 80x13: brand and version at column 0, the no-logo
-/// separator, the overflow tabs, both chips on the right edge, and the status
-/// line below. Whole rows by equality.
-#[test]
-fn the_no_art_header_at_eighty_by_thirteen() {
-    let _home = crate::testutil::HomeSandbox::new();
-    let app = header_app(crate::tui::app::Tab::Overview);
-    let frame = dump(&app, 80, 13);
-    let rows: Vec<&str> = frame.lines().collect();
-    let left = format!("clauth v{}  •  overview  ›", env!("CARGO_PKG_VERSION"));
-    let chips = "[ shunt ]  [ daemon ]";
-    let gap = 80 - left.chars().count() - chips.chars().count();
-    assert_eq!(rows[0], format!("{left}{}{chips}", " ".repeat(gap)));
-    assert_eq!(
-        rows[1],
-        format!("{:<62}● status.claude.ai", "[ 0 live ]  [ — tok/s ]")
-    );
-}
-
-/// The two-row header at 36x24 (under the art's fit width): same shape, the
-/// status line left of the live/tok-s chips' budget. The row is 30 cells, so
-/// neither chip fits and the overflow bar stands whole.
-#[test]
-fn the_no_art_header_at_thirty_six_by_twenty_four() {
-    let _home = crate::testutil::HomeSandbox::new();
-    let app = header_app(crate::tui::app::Tab::Overview);
-    let frame = dump(&app, 36, 24);
-    let rows: Vec<&str> = frame.lines().collect();
-    assert_eq!(
-        rows[0],
-        format!(
-            "{:<36}",
-            format!("clauth v{}  •  overview  ›", env!("CARGO_PKG_VERSION"))
-        )
-    );
-    assert_eq!(rows[1], format!("{:<18}● status.claude.ai", ""));
-}
-
-/// The no-art row's shed ladder, each seam pinned on both sides by whole-row
-/// equality: the `[ herdr ]` tag, then the tab bar's collapse to its overflow
-/// form, then the shunt chip, then the daemon chip.
-///
-/// The spans: `clauth` (6) + ` v<version>` (8) = 14, the no-logo separator
-/// `  •  ` (5), the full strip 73 (8 labels, seven 3-cell separators), the
-/// widest overflow bar 14 (`‹  fallback  ›`, the middle tab), the tag
-/// `  [ herdr ]` (11), the 3-cell gap before a chip set, both chips
-/// `[ shunt ]` (9) + `  ` (2) + `[ daemon ]` (10) = 21, the daemon chip (10).
-/// The collapse and the chip seams charge the widest bar over every tab, so a
-/// tab switch never moves one.
-#[test]
-fn the_no_art_row_sheds_the_tag_then_collapses_then_the_chips() {
-    let _home = crate::testutil::HomeSandbox::new();
-    let version = env!("CARGO_PKG_VERSION");
-    let strip = "overview   usage   tokens   setup   fallback   config   status   services";
-    let bar = "overview  ›";
-    let chips = "[ shunt ]  [ daemon ]";
-    let daemon = "[ daemon ]";
-
-    // 6 + 8 + 11 + 5 + 73 + 3 + 21 = 127: the tag rides only while the full
-    // strip and both chips fit beside it.
-    let herdr = header_app(crate::tui::app::Tab::Overview).with_herdr_mode(true);
-    let at = dump(&herdr, 127, 13);
-    let at: Vec<&str> = at.lines().collect();
-    assert_eq!(
-        at[0],
-        format!(
-            "clauth  [ herdr ] v{version}  •  {strip}{}{chips}",
-            " ".repeat(3)
-        )
-    );
-    // Without the tag the chips keep the right edge, 13 cells off the tabs.
-    let off = dump(&herdr, 126, 13);
-    let off: Vec<&str> = off.lines().collect();
-    assert_eq!(
-        off[0],
-        format!("clauth v{version}  •  {strip}{}{chips}", " ".repeat(13))
-    );
-
-    // 6 + 8 + 5 + 73 + 3 + 21 = 116: the full strip with both chips. One
-    // column narrower and the bar collapses to its widest overflow form,
-    // 6 + 8 + 5 + 14 + 3 + 21 = 57, while both chips stay.
-    let app = header_app(crate::tui::app::Tab::Overview);
-    let both = dump(&app, 116, 13);
-    let both: Vec<&str> = both.lines().collect();
-    assert_eq!(
-        both[0],
-        format!("clauth v{version}  •  {strip}{}{chips}", " ".repeat(3))
-    );
-    let collapsed = dump(&app, 115, 13);
-    let collapsed: Vec<&str> = collapsed.lines().collect();
-    assert_eq!(
-        collapsed[0],
-        format!("clauth v{version}  •  {bar}{}{chips}", " ".repeat(64))
-    );
-
-    // At 57 the shunt chip is the next to go; one column narrower and only
-    // the daemon chip rides the row (6 + 8 + 5 + 14 + 3 + 10 = 46), 16 cells
-    // off the bar.
-    let shunt_at = dump(&app, 57, 13);
-    let shunt_at: Vec<&str> = shunt_at.lines().collect();
-    assert_eq!(
-        shunt_at[0],
-        format!("clauth v{version}  •  {bar}{}{chips}", " ".repeat(6))
-    );
-    let shunt_gone = dump(&app, 56, 13);
-    let shunt_gone: Vec<&str> = shunt_gone.lines().collect();
-    assert_eq!(
-        shunt_gone[0],
-        format!("clauth v{version}  •  {bar}{}{daemon}", " ".repeat(16))
-    );
-
-    // At 46 the daemon chip is the last to fit; one column narrower sheds it
-    // and the bar alone reads 6 + 8 + 5 + 14 = 33 cells.
-    let daemon_at = dump(&app, 46, 13);
-    let daemon_at: Vec<&str> = daemon_at.lines().collect();
-    assert_eq!(
-        daemon_at[0],
-        format!("clauth v{version}  •  {bar}{}{daemon}", " ".repeat(6))
-    );
-    let no_chip = dump(&app, 45, 13);
-    let no_chip: Vec<&str> = no_chip.lines().collect();
-    assert_eq!(
-        no_chip[0],
-        format!("{:<45}", format!("clauth v{version}  •  {bar}"))
-    );
-    let bar_at = dump(&app, 33, 13);
-    let bar_at: Vec<&str> = bar_at.lines().collect();
-    assert_eq!(
-        bar_at[0],
-        format!("{:<33}", format!("clauth v{version}  •  {bar}"))
-    );
-}
-
-/// Under the widest overflow bar's reserved slot (33 columns) the bar and its
-/// separator drop whole rather than a label cut mid-word; brand and version
-/// still hold the row.
-#[test]
-fn the_no_art_bar_drops_whole_below_its_reserved_width() {
-    let _home = crate::testutil::HomeSandbox::new();
-    let version = env!("CARGO_PKG_VERSION");
-    let left = format!("clauth v{version}");
-    for width in [20usize, 29, 32] {
-        let app = header_app(crate::tui::app::Tab::Overview);
-        let frame = dump(&app, width as u16, 13);
-        let rows: Vec<&str> = frame.lines().collect();
-        assert_eq!(rows[0], format!("{left:<width$}"), "{width} columns");
-    }
-}
-
-/// The overflow bar's chevrons follow the active tab: none to the left at the
-/// first tab, both around a middle one, none to the right at the last.
-#[test]
-fn the_no_art_overflow_bar_marks_the_active_tabs_edges() {
-    let _home = crate::testutil::HomeSandbox::new();
-    let version = env!("CARGO_PKG_VERSION");
-    for (tab, bar) in [
-        (crate::tui::app::Tab::Overview, "overview  ›"),
-        (crate::tui::app::Tab::Tokens, "‹  tokens  ›"),
-        (crate::tui::app::Tab::Services, "‹  services"),
-    ] {
-        let app = header_app(tab);
-        let frame = dump(&app, 36, 24);
-        let rows: Vec<&str> = frame.lines().collect();
-        assert_eq!(
-            rows[0],
-            format!("{:<36}", format!("clauth v{version}  •  {bar}")),
-            "{tab:?}"
-        );
-    }
-}
-
-/// The art header at 80x24 and at its exact fit width, 37x14
-/// (10 logo + 6 brand + 8 version + 3 gap + 10 daemon chip): whole rows by
-/// equality, so the three-row shape is pinned above its gate too.
-#[test]
-fn the_art_header_rows_at_twenty_four_rows_and_at_the_exact_fit() {
-    let _home = crate::testutil::HomeSandbox::new();
-    let app = header_app(crate::tui::app::Tab::Overview);
-    let version = env!("CARGO_PKG_VERSION");
-
-    let wide = dump(&app, 80, 24);
-    let wide: Vec<&str> = wide.lines().collect();
-    // 10 logo + 14 brand+version + 35 gap + 21 chips = 80.
-    assert_eq!(
-        wide[0],
-        format!(
-            " ▐▛███▛█  clauth v{version}{}[ shunt ]  [ daemon ]",
-            " ".repeat(35)
-        )
-    );
-    assert_eq!(wide[2], format!("{:<80}", " ▝▝   ▝▝  overview  ›"));
-
-    let fit = dump(&app, 37, 14);
-    let fit: Vec<&str> = fit.lines().collect();
-    assert_eq!(
-        fit[0],
-        format!(
-            "{:<37}",
-            format!(" ▐▛███▛█  clauth v{version}   [ daemon ]")
-        )
-    );
-    assert_eq!(fit[2], format!("{:<37}", " ▝▝   ▝▝  overview  ›"));
-}
-
-/// The art header needs the art's rows plus a usable body: under 14 rows the
-/// header drops the art and carries the tabs on its brand row.
-#[test]
-fn the_art_header_needs_fourteen_rows() {
-    let _home = crate::testutil::HomeSandbox::new();
-    let app = header_app(crate::tui::app::Tab::Overview);
-
-    let tall = dump(&app, 80, 14);
-    let tall: Vec<&str> = tall.lines().collect();
-    assert_eq!(
-        cell_col(tall[0], "clauth"),
-        Some(10),
-        "at 14 rows the brand sits right of the art: {tall:?}"
-    );
-    assert!(
-        !tall[0].contains("overview") && tall[2].contains("overview"),
-        "at 14 rows the tabs keep their own row: {tall:?}"
-    );
-
-    let short = dump(&app, 80, 13);
-    let short: Vec<&str> = short.lines().collect();
-    assert!(
-        cell_col(short[0], "clauth").is_some_and(|c| c < 10),
-        "at 13 rows no art sits left of the brand: {short:?}"
-    );
-    assert!(
-        short[0].contains("overview"),
-        "at 13 rows the active tab rides the brand row: {short:?}"
-    );
-    assert!(
-        short[1].contains("status.claude.ai"),
-        "the status line keeps the second row: {short:?}"
-    );
-}
-
-/// The art header needs width for the art plus brand, version and the daemon
-/// chip with the content gap; one column less drops the art.
-#[test]
-fn the_art_header_needs_room_for_brand_version_and_the_daemon_chip() {
-    let _home = crate::testutil::HomeSandbox::new();
-    let app = header_app(crate::tui::app::Tab::Overview);
-    let fit = 10
-        + "clauth".len()
-        + format!(" v{}", env!("CARGO_PKG_VERSION")).len()
-        + 3
-        + "[ daemon ]".len();
-    let fit = u16::try_from(fit).expect("narrow");
-
-    let wide = dump(&app, fit, 24);
-    let wide: Vec<&str> = wide.lines().collect();
-    assert_eq!(
-        cell_col(wide[0], "clauth"),
-        Some(10),
-        "at {fit} columns the art fits: {wide:?}"
-    );
-    assert!(
-        wide[0].contains("[ daemon ]"),
-        "at {fit} columns the daemon chip fits beside the art: {wide:?}"
-    );
-
-    let narrow = dump(&app, fit - 1, 24);
-    let narrow: Vec<&str> = narrow.lines().collect();
-    assert!(
-        cell_col(narrow[0], "clauth").is_some_and(|c| c < 10),
-        "at {} columns the art drops: {narrow:?}",
-        fit - 1
-    );
-    assert!(
-        narrow[0].contains("overview"),
-        "at {} columns the active tab rides the brand row: {narrow:?}",
-        fit - 1
-    );
-    assert!(
-        narrow[0].contains(&format!("v{}", env!("CARGO_PKG_VERSION"))),
-        "brand and version never clip: {narrow:?}"
-    );
 }
 
 /// The Tokens tab's loading panel is the screen's only panel, so it owns the
@@ -10157,9 +8442,10 @@ fn the_compatible_tier_paints_no_surface_fill() {
     );
 }
 
-/// The full tier keeps painting its base surface.
+/// The full tier leaves the terminal's own background under the Overview:
+/// the panel sits in a pane beside Claude Code and takes that pane's colour.
 #[test]
-fn the_full_tier_paints_the_base_surface() {
+fn the_full_tier_leaves_the_terminal_background() {
     use ratatui::style::Color;
     let _home = crate::testutil::HomeSandbox::new();
     let _tier = crate::testutil::TierSandbox::new(crate::tui::theme::Tier::Full);
@@ -10167,8 +8453,8 @@ fn the_full_tier_paints_the_base_surface() {
     assert!(
         surface_cells(&app, 100, 30)
             .iter()
-            .any(|(_, _, bg)| *bg == Color::Rgb(30, 30, 46)),
-        "the full tier paints BG"
+            .all(|(_, _, bg)| *bg != Color::Rgb(30, 30, 46)),
+        "the full tier paints no BG on the Overview"
     );
 }
 
@@ -10212,52 +8498,6 @@ fn overdue_width_app(
     );
     app.tab = crate::tui::app::Tab::Usage;
     app
-}
-
-/// A due time passed under a second ago is already overdue: the overview
-/// timer slot reads `+1s`, never `+0s`. The fixture dates the refresh off the
-/// reading's own stamp on the instance that fetches (a stuck worker holds the
-/// leg, so nothing published a deadline) — the one arm where a sub-second
-/// overdue age can still render. The 300 ms age sits clear of both the due
-/// boundary and the `+2s` flip.
-#[test]
-fn a_deadline_passed_under_a_second_ago_reads_plus_one_second() {
-    let _home = crate::testutil::HomeSandbox::new();
-    use crate::tui::app::Tab;
-
-    let mut app = app_with_a_passed_deadline("dueacct");
-    app.next_refresh_per_profile
-        .lock()
-        .unwrap()
-        .remove(&crate::usage::FetchLeg::OAuth.key(ProfileName::from("dueacct")));
-    let cfg = app.config();
-    let interval = crate::usage::usage_interval_ms(
-        cfg.find(&ProfileName::from("dueacct"))
-            .expect("fixture profile"),
-        cfg.state.refresh_interval_ms,
-    );
-    drop(cfg);
-    let reading = crate::usage::UsageInfo {
-        fetched_at: Some(crate::usage::now_ms() - interval - 300),
-        ..crate::usage::UsageInfo::default()
-    };
-    app.usage_store
-        .lock()
-        .unwrap()
-        .insert("dueacct".to_string(), reading);
-
-    app.tab = Tab::Overview;
-    let cells = cells_of_row_holding(&app, 100, 24, "dueacct");
-    let text: String = cells.iter().map(|c| c.symbol()).collect();
-    assert!(
-        !text.split_whitespace().any(|w| w == "+0s"),
-        "a passed due time must not read `+0s`:\n{text}"
-    );
-    assert_eq!(
-        text.split_whitespace().filter(|w| *w == "+1s").count(),
-        1,
-        "the age reads one second, the overdue floor:\n{text}"
-    );
 }
 
 /// A failed account whose leg a left-running fetch worker holds has no

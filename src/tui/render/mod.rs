@@ -1,7 +1,8 @@
 //! Single top-level `draw` fn dispatches the whole frame.
 //!
-//! Visual language: one content frame per tab, no nested boxes; chrome is dim
-//! lowercase; sapphire = active element; orange = logo + active-account marker.
+//! Visual language: a one-row header, one body per tab, one key row; chrome is
+//! muted lowercase on the terminal's own colors; clay marks the account
+//! feeding now.
 //!
 //! Where new things go:
 //!   - new tab → submodule + dispatch in `draw` + entry in `tabs.rs`
@@ -15,7 +16,6 @@ mod footer;
 mod format;
 mod global_config;
 mod header;
-pub(crate) use header::art_fits;
 mod modals;
 mod overview;
 mod panes;
@@ -24,7 +24,6 @@ pub(crate) use panes::{ListView, follow_scroll_offset};
 pub(super) mod prose;
 mod services;
 mod status;
-mod tabs;
 pub(crate) mod toasts;
 mod tokens;
 mod usage;
@@ -62,17 +61,20 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &App) {
     // renders a reading reads this snapshot alone.
     let readings = app.readings_snapshot();
 
-    // Content frame's top border doubles as the header/content separator; with
-    // the art the header is the mascot's own rows (brand / live+gauge+status /
-    // any blank rows / tabs), without it 2 (brand+tabs / live+gauge+status).
-    let [_, content_area, footer_area] = Layout::vertical([
-        Constraint::Length(header::header_height(area)),
-        Constraint::Min(5),
+    // One header row; the key row drops first when the Overview's table
+    // would otherwise lose rows to it (an alert or a login line stays).
+    let banner_rows = u16::from(app.banner.is_some());
+    let keys_row = !(app.tab == Tab::Overview
+        && footer::shows_keys_only(app)
+        && area.height.saturating_sub(2 + banner_rows) < overview::wanted_height(app));
+    let [header_area, content_area, footer_area] = Layout::vertical([
         Constraint::Length(1),
+        Constraint::Min(0),
+        Constraint::Length(u16::from(keys_row)),
     ])
     .areas(area);
 
-    header::draw(frame, area, app, &readings);
+    header::draw(frame, header_area, app);
 
     // When a banner is active, carve one row off the top of the body area.
     let body_area = if let Some(b) = &app.banner {
@@ -94,7 +96,9 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &App) {
         Tab::Status => status::draw(frame, body_area, app),
         Tab::Services => services::draw(frame, body_area, app, body_caret_rects),
     }
-    footer::draw(frame, footer_area, app);
+    if keys_row {
+        footer::draw(frame, footer_area, app);
+    }
 
     if let Some(modal) = app.modals.last() {
         modals::draw(frame, area, app, modal, &toast_rects);

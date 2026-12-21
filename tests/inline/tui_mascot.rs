@@ -16,8 +16,6 @@ struct Dot;
 impl Mascot for Dot {
     type Anim = Move;
 
-    const SIZE: (usize, usize) = (1, 3);
-
     fn draw(&self, _anim: Option<Move>, _index: usize) -> Vec<ratatui::text::Line<'static>> {
         vec![ratatui::text::Line::raw("o"); 3]
     }
@@ -150,8 +148,6 @@ struct Mute;
 
 impl Mascot for Mute {
     type Anim = Move;
-
-    const SIZE: (usize, usize) = (1, 3);
 
     fn draw(&self, _anim: Option<Move>, _index: usize) -> Vec<ratatui::text::Line<'static>> {
         vec![ratatui::text::Line::raw("o"); 3]

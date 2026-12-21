@@ -13140,9 +13140,21 @@ fn save_login_rows(buf: &ratatui::buffer::Buffer) -> Vec<String> {
         .iter()
         .position(|r| r.contains("─ SAVE LOGIN ─"))
         .expect("a SAVE LOGIN modal is drawn");
+    // The modal's own corners: the ones either side of its title, as a pane
+    // border behind it can share the row.
     let chars: Vec<char> = rows[top].chars().collect();
-    let left = chars.iter().position(|&c| c == '╭').expect("left corner");
-    let right = chars.iter().rposition(|&c| c == '╮').expect("right corner");
+    let title = rows[top][..rows[top].find("─ SAVE LOGIN ─").expect("title")]
+        .chars()
+        .count();
+    let left = chars[..title]
+        .iter()
+        .rposition(|&c| c == '╭')
+        .expect("left corner");
+    let right = title
+        + chars[title..]
+            .iter()
+            .position(|&c| c == '╮')
+            .expect("right corner");
     rows[top + 1..]
         .iter()
         .take_while(|r| r.chars().nth(left) != Some('╰'))
@@ -14373,12 +14385,12 @@ fn status_detail_page_down_advances_the_viewport_minus_one() {
     app.status.cursor = 0;
     app.status.focus = StatusFocus::Detail;
 
-    let mut term = Terminal::new(TestBackend::new(80, 16)).unwrap();
+    let mut term = Terminal::new(TestBackend::new(80, 14)).unwrap();
     term.draw(|f| crate::tui::render::draw(f, &app)).unwrap();
     assert_eq!(
         app.status.detail_viewport.get(),
         10,
-        "the 80x16 detail draws ten rows"
+        "the 80x14 detail draws ten rows"
     );
     // The last visible timeline line before the page (line 9 of the view).
     let before = crate::testutil::buffer_rows(term.backend().buffer()).concat();
@@ -14402,11 +14414,11 @@ fn status_detail_page_down_advances_the_viewport_minus_one() {
     );
 
     // A taller terminal grows the viewport; the next press steps height - 1.
-    term.backend_mut().resize(80, 20);
+    term.backend_mut().resize(80, 18);
     term.autoresize().unwrap();
     term.draw(|f| crate::tui::render::draw(f, &app)).unwrap();
     let taller = app.status.detail_viewport.get();
-    assert_eq!(taller, 14, "the 80x20 detail draws fourteen rows");
+    assert_eq!(taller, 14, "the 80x18 detail draws fourteen rows");
     handle_key(&mut app, crate::testutil::key(KeyCode::PageDown));
     assert_eq!(
         app.status.detail_scroll,
@@ -15803,7 +15815,7 @@ fn a_default_set_under_a_standing_banner_acts_on_the_next_poll() {
 fn compact_entry_sets_flag_no_toast() {
     let _home = crate::testutil::HomeSandbox::new();
     let mut app = bare_app();
-    app.update_compact(13, 80);
+    app.update_compact(11, 80);
     assert!(app.compact);
     assert!(app.toasts.is_empty(), "compact must not fire a toast");
 }
@@ -15813,7 +15825,8 @@ fn compact_yields_warning_banner() {
     let _home = crate::testutil::HomeSandbox::new();
     use super::{BannerSeverity, update_banner};
     let mut app = bare_app();
-    app.update_compact(13, 80);
+    app.tab = Tab::Usage;
+    app.update_compact(11, 80);
     update_banner(&mut app);
     let banner = app.banner.as_ref().expect("compact banner present");
     assert_eq!(banner.severity, BannerSeverity::Warning);
@@ -15828,10 +15841,11 @@ fn compact_exit_clears_banner() {
     let _home = crate::testutil::HomeSandbox::new();
     use super::update_banner;
     let mut app = bare_app();
-    app.update_compact(13, 80);
+    app.tab = Tab::Usage;
+    app.update_compact(11, 80);
     update_banner(&mut app);
     assert!(app.banner.is_some());
-    app.update_compact(14, 80);
+    app.update_compact(12, 80);
     update_banner(&mut app);
     assert!(!app.compact);
     assert!(app.banner.is_none(), "banner self-clears on resize");
@@ -15842,13 +15856,28 @@ fn compact_rearm_after_exit() {
     let _home = crate::testutil::HomeSandbox::new();
     use super::update_banner;
     let mut app = bare_app();
-    app.update_compact(13, 80);
-    app.update_compact(14, 80);
-    app.update_compact(13, 80);
+    app.tab = Tab::Usage;
+    app.update_compact(11, 80);
+    app.update_compact(12, 80);
+    app.update_compact(11, 80);
     update_banner(&mut app);
     assert!(app.compact);
     assert!(app.toasts.is_empty(), "compact must not fire a toast");
     assert!(app.banner.is_some());
+}
+
+/// The Overview is made for a short pane: a short terminal draws it whole,
+/// without the nudge the taller tabs give.
+#[test]
+fn a_short_overview_gives_no_compact_nudge() {
+    let _home = crate::testutil::HomeSandbox::new();
+    use super::update_banner;
+    let mut app = bare_app();
+    app.tab = Tab::Overview;
+    app.update_compact(11, 52);
+    update_banner(&mut app);
+    assert!(app.compact);
+    assert!(app.banner.is_none(), "{:?}", app.banner);
 }
 
 #[test]
@@ -15881,7 +15910,7 @@ fn height_and_width_below_floor_render_one_banner() {
     let _home = crate::testutil::HomeSandbox::new();
     use super::{BannerSeverity, update_banner};
     let mut app = bare_app();
-    app.update_compact(13, 33); // both height < 14 and width < 34
+    app.update_compact(11, 33); // both height < 12 and width < 34
     assert!(app.compact && app.below_width_floor);
     update_banner(&mut app);
     let banner = app.banner.as_ref().expect("one banner");
@@ -26715,9 +26744,21 @@ fn modal_rows_at(app: &super::App, w: u16, h: u16) -> Vec<String> {
         .iter()
         .position(|r| r.contains("─ CONFIRM ─"))
         .expect("a CONFIRM modal is drawn");
+    // The modal's own corners: the ones either side of its title, as a pane
+    // border behind it can share the row.
     let chars: Vec<char> = rows[top].chars().collect();
-    let left = chars.iter().position(|&c| c == '╭').expect("left corner");
-    let right = chars.iter().rposition(|&c| c == '╮').expect("right corner");
+    let title = rows[top][..rows[top].find("─ CONFIRM ─").expect("title")]
+        .chars()
+        .count();
+    let left = chars[..title]
+        .iter()
+        .rposition(|&c| c == '╭')
+        .expect("left corner");
+    let right = title
+        + chars[title..]
+            .iter()
+            .position(|&c| c == '╮')
+            .expect("right corner");
     rows[top + 1..]
         .iter()
         .take_while(|r| r.chars().nth(left) != Some('╰'))
@@ -28918,20 +28959,6 @@ fn a_modal_drops_the_herdr_landing_and_f_drops_it() {
     );
 }
 
-/// `with_full_sprite(false)` reaches the header: the logo's top row is the
-/// simplified mascot's body-edge band, not the full sprite's arm-and-eye row.
-#[test]
-fn with_full_sprite_false_paints_the_simplified_logo_row() {
-    let _home = crate::testutil::HomeSandbox::new();
-    let mut app = bare_app().with_full_sprite(false);
-    app.anim_phase_ms = Some(5_000);
-    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
-    term.draw(|f| crate::tui::render::draw(f, &app)).unwrap();
-    let buf = term.backend().buffer();
-    let row: String = (0..10).map(|x| buf[(x, 0)].symbol().to_string()).collect();
-    assert_eq!(row, "▗ ▗   ▖ ▖ ");
-}
-
 /// With no modal, the landing is the first tick's after the probe result is
 /// sent: `on_tick` drains the probe before its 1 s Services refresh, and the
 /// refresh is held off here so only the drain can land it. A probe that
@@ -29851,161 +29878,6 @@ fn a_herdr_first_launch_under_the_rebind_confirm_defers_the_landing() {
     assert!(
         !app.config().state.herdr.first_landing_done,
         "first_landing_done stays unset, so the next herdr launch lands",
-    );
-}
-
-/// The overview's long slot shows a monthly-only account's quota with the
-/// `30d ` label in the cell — the header stays `7d`, so the cell names the
-/// window itself. A two-row roster (an OAuth account beside qwen) pins the
-/// cross-row contract the single-row pin could not: the `%` signs align on one
-/// rail and the OAuth row keeps its own figure with no `30d` dead cells, so an
-/// OAuth account in a roster holding a monthly row stays byte-identical.
-#[test]
-fn the_overview_long_slot_labels_a_monthly_only_accounts_quota() {
-    use crate::profile::{AppConfig, AppState, Profile};
-    use crate::providers::Provider;
-    use crate::tui::app::App;
-    use crate::tui::theme::Tier;
-    use crate::usage::{UsageInfo, UsageWindow, epoch_secs_to_iso, now_epoch_secs};
-
-    let _home = crate::testutil::HomeSandbox::new();
-    let _tier = crate::testutil::TierSandbox::new(Tier::Full);
-    let kerry = Profile::new("kerry".to_string(), None, None);
-    let url = "https://token-plan.maas.qwencloudapi.com/apps/anthropic";
-    let mut qwen = Profile::new(
-        "qwen".to_string(),
-        Some(url.to_string()),
-        Some("k".to_string()),
-    );
-    qwen.provider = Provider::from_base_url(url);
-    let app = App::new(AppConfig {
-        state: AppState {
-            profiles: vec![kerry.name.clone(), qwen.name.clone()],
-            ..AppState::default()
-        },
-        profiles: vec![kerry, qwen],
-    });
-    // The OAuth row's 7d figure (no reset: the countdown is not what this pin
-    // guards, and its text drifts with the clock).
-    app.usage_store.lock().unwrap().insert(
-        "kerry".to_string(),
-        UsageInfo {
-            seven_day: Some(UsageWindow {
-                utilization: 40.0,
-                resets_at: None,
-            }),
-            ..UsageInfo::default()
-        },
-    );
-    // qwen's marked monthly cache, re-anchored so its reset stays live. The
-    // countdown floors to whole hours, so a stamp of exactly `now + 30d + 6h`
-    // reads `30d 5h` once a clock second ticks before the draw; `+ 6h 30m`
-    // sits mid-bucket and reads `30d 6h` for up to 30 minutes of drift.
-    let mut stats: crate::providers::ThirdPartyStats =
-        serde_json::from_str(crate::testutil::QWEN_MONTHLY_CACHE).expect("captured cache parses");
-    for bar in &mut stats.bars {
-        bar.resets_at = Some(epoch_secs_to_iso(
-            now_epoch_secs() + 30 * 86_400 + 6 * 3600 + 30 * 60,
-        ));
-    }
-    app.third_party_usage_store
-        .lock()
-        .unwrap()
-        .insert("qwen".to_string(), stats);
-
-    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 40)).unwrap();
-    term.draw(|f| crate::tui::render::draw(f, &app)).unwrap();
-    let rows = crate::testutil::buffer_rows(term.backend().buffer());
-    let kerry_row = rows
-        .iter()
-        .find(|r| r.contains("kerry"))
-        .expect("a kerry row renders");
-    let qwen_row = rows
-        .iter()
-        .find(|r| r.contains("qwen"))
-        .expect("a qwen row renders");
-    assert_eq!(
-        kerry_row,
-        "│ ❯   kerry       —                   ⋯             —                 [████░░░░░░]   40%                               │",
-        "the OAuth row keeps its own figure with no monthly dead cells, its % on the shared rail"
-    );
-    assert_eq!(
-        qwen_row,
-        "│     qwen        API                               —                 30d [░░░░░░] 0.01% (30d 6h)                      │",
-        "the monthly row names the window in-cell, takes the prefix's cells from its own bar, and keeps its % on the shared rail"
-    );
-}
-
-/// The bare-reading tier pins the owner's recorded deviation: at ≤100 cols the
-/// monthly figure renders bare under the `7d` header (no `30d ` prefix, no
-/// bar), because the bare tier has no bar cells to borrow the prefix from.
-/// Same two-row roster as the 120-col pin, so the OAuth row's alignment holds
-/// beside the monthly row at a stock terminal width.
-#[test]
-fn the_overview_bare_tier_shows_a_monthly_only_quota_without_the_label() {
-    use crate::profile::{AppConfig, AppState, Profile};
-    use crate::providers::Provider;
-    use crate::tui::app::App;
-    use crate::tui::theme::Tier;
-    use crate::usage::{UsageInfo, UsageWindow, epoch_secs_to_iso, now_epoch_secs};
-
-    let _home = crate::testutil::HomeSandbox::new();
-    let _tier = crate::testutil::TierSandbox::new(Tier::Full);
-    let kerry = Profile::new("kerry".to_string(), None, None);
-    let url = "https://token-plan.maas.qwencloudapi.com/apps/anthropic";
-    let mut qwen = Profile::new(
-        "qwen".to_string(),
-        Some(url.to_string()),
-        Some("k".to_string()),
-    );
-    qwen.provider = Provider::from_base_url(url);
-    let app = App::new(AppConfig {
-        state: AppState {
-            profiles: vec![kerry.name.clone(), qwen.name.clone()],
-            ..AppState::default()
-        },
-        profiles: vec![kerry, qwen],
-    });
-    app.usage_store.lock().unwrap().insert(
-        "kerry".to_string(),
-        UsageInfo {
-            seven_day: Some(UsageWindow {
-                utilization: 40.0,
-                resets_at: None,
-            }),
-            ..UsageInfo::default()
-        },
-    );
-    let mut stats: crate::providers::ThirdPartyStats =
-        serde_json::from_str(crate::testutil::QWEN_MONTHLY_CACHE).expect("captured cache parses");
-    for bar in &mut stats.bars {
-        bar.resets_at = Some(epoch_secs_to_iso(now_epoch_secs() + 30 * 86_400 + 6 * 3600));
-    }
-    app.third_party_usage_store
-        .lock()
-        .unwrap()
-        .insert("qwen".to_string(), stats);
-
-    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 40)).unwrap();
-    term.draw(|f| crate::tui::render::draw(f, &app)).unwrap();
-    let rows = crate::testutil::buffer_rows(term.backend().buffer());
-    let kerry_row = rows
-        .iter()
-        .find(|r| r.contains("kerry"))
-        .expect("a kerry row renders");
-    let qwen_row = rows
-        .iter()
-        .find(|r| r.contains("qwen"))
-        .expect("a qwen row renders");
-    assert_eq!(
-        kerry_row,
-        "│ ❯   kerry        —               ⋯             —           40%               │",
-        "the OAuth row keeps its own figure with no bar at the bare tier"
-    );
-    assert_eq!(
-        qwen_row,
-        "│     qwen         API                           —         0.01%               │",
-        "the monthly figure renders bare under the 7d header at the bare tier"
     );
 }
 
@@ -47423,21 +47295,21 @@ fn dashboard_walk_scans_every_frame_for_whole_cards_and_intact_header() {
     use super::{KeyCode, handle_key};
     let _home = crate::testutil::HomeSandbox::new();
     let _tier = crate::testutil::TierSandbox::new(crate::tui::theme::Tier::Full);
-    for &(w, h) in &[(45u16, 24u16), (80u16, 14u16), (80u16, 24u16)] {
+    for &(w, h) in &[(45u16, 22u16), (80u16, 12u16), (80u16, 22u16)] {
         for &key in &[KeyCode::Down, KeyCode::PageDown] {
             let mut app = dash_app();
-            let header: Vec<String> = dash_rows(&app, w, h)[..3].to_vec();
+            let header: Vec<String> = dash_rows(&app, w, h)[..1].to_vec();
             let body_bottom = h as usize - 1;
             for step in 0..7 {
                 let buf = dash_draw(&app, w, h);
                 let rows = crate::testutil::buffer_rows(&buf);
                 assert_eq!(
-                    &rows[..3],
+                    &rows[..1],
                     &header[..],
                     "header intact at {w}x{h} {key:?} step {step}"
                 );
-                assert_whole_cards(&rows, 3, body_bottom);
-                assert_one_focused_border(&buf, 3, body_bottom);
+                assert_whole_cards(&rows, 1, body_bottom);
+                assert_one_focused_border(&buf, 1, body_bottom);
                 if step < 6 {
                     handle_key(&mut app, crate::testutil::key(key));
                 }
@@ -47639,28 +47511,28 @@ fn dashboard_scrollbar_sits_in_the_padding_column_only_on_overflow() {
 }
 
 /// The scrollbar thumb stays whole and ends on the last body row at the end of
-/// the grid: at 45×24, ↓×6 (focus ACTIVITY) the rightmost column holds exactly
-/// 7 `┃` cells (viewport 20, total 47, hand-computed) at rows 16–22.
+/// the grid: at 45×22, ↓×6 (focus ACTIVITY) the rightmost column holds exactly
+/// 7 `┃` cells (viewport 20, total 47, hand-computed) at rows 14–20.
 #[test]
 fn dashboard_scrollbar_thumb_fills_to_the_last_row_at_the_end() {
     use super::{KeyCode, handle_key};
     let _home = crate::testutil::HomeSandbox::new();
     let mut app = dash_app();
-    let (w, h) = (45u16, 24u16);
+    let (w, h) = (45u16, 22u16);
     dash_rows(&app, w, h);
     for _ in 0..6 {
         handle_key(&mut app, crate::testutil::key(KeyCode::Down));
     }
     let buf = dash_draw(&app, w, h);
     let col = w - 1;
-    let thumb: Vec<u16> = (3..(h - 1))
+    let thumb: Vec<u16> = (1..(h - 1))
         .filter(|&y| buf.cell((col, y)).unwrap().symbol() == "┃")
         .collect();
     assert_eq!(thumb.len(), 7, "thumb is 7 cells, got {thumb:?}");
-    assert_eq!(*thumb.first().unwrap(), 16, "thumb starts at row 16");
+    assert_eq!(*thumb.first().unwrap(), 14, "thumb starts at row 14");
     assert_eq!(
         *thumb.last().unwrap(),
-        22,
+        20,
         "thumb ends on the last body row"
     );
 }
@@ -47673,21 +47545,21 @@ fn dashboard_first_visible_card_persists_across_redraws() {
     use super::{KeyCode, handle_key};
     let _home = crate::testutil::HomeSandbox::new();
     let mut app = dash_app();
-    let (w, h) = (45u16, 24u16);
+    let (w, h) = (45u16, 22u16);
     dash_rows(&app, w, h);
     for _ in 0..6 {
         handle_key(&mut app, crate::testutil::key(KeyCode::Down));
     }
     let before = dash_rows(&app, w, h);
     assert!(
-        before[3].contains(" HOUR OF DAY "),
+        before[1].contains(" HOUR OF DAY "),
         "↓×6 leaves hour at the top, got {:?}",
-        before[3]
+        before[1]
     );
     handle_key(&mut app, crate::testutil::key(KeyCode::Up));
     let after = dash_rows(&app, w, h);
     assert_eq!(
-        before[3], after[3],
+        before[1], after[1],
         "↑ onto a visible card keeps the first-visible card"
     );
 }
@@ -47793,13 +47665,13 @@ fn dashboard_overflow_clamps_the_single_column_band() {
         let app = dash_app();
         let rows = dash_rows(&app, w, h);
         let band_left = (w as usize - 120) / 2;
-        let row3 = &rows[3];
-        let first = row3.chars().position(|c| c == '╭').unwrap_or(0);
-        let last = row3
+        let row1 = &rows[1];
+        let first = row1.chars().position(|c| c == '╭').unwrap_or(0);
+        let last = row1
             .chars()
             .rev()
             .position(|c| c == '╮')
-            .map(|p| row3.chars().count() - 1 - p)
+            .map(|p| row1.chars().count() - 1 - p)
             .unwrap_or(0);
         assert!(
             first >= band_left,
@@ -53043,7 +52915,7 @@ fn b3_detail_inner(app: &App) -> Vec<String> {
     let rows = crate::testutil::buffer_rows(term.backend().buffer());
     rows.into_iter()
         .enumerate()
-        .filter(|(y, _)| (4..58).contains(y))
+        .filter(|(y, _)| (2..58).contains(y))
         .map(|(_, r)| {
             r.chars()
                 .skip(31)
@@ -79428,44 +79300,6 @@ fn fail_a_refresh(app: &mut App) {
         })
         .expect("send op result");
     super::drain_op_results(app);
-}
-
-/// The art header's fit is the same one the header draws by: below 14 rows,
-/// or narrower than the logo, brand, version and daemon chip, the mascot is
-/// hidden and an event drops.
-#[test]
-fn a_terminal_too_small_for_the_art_drops_the_mascots_events() {
-    let fit = 10
-        + "clauth".len()
-        + format!(" v{}", env!("CARGO_PKG_VERSION")).len()
-        + 3
-        + "[ daemon ]".len();
-    let fit = u16::try_from(fit).expect("narrow");
-    for (rows, cols) in [(13, 120), (24, fit - 1)] {
-        let _home = crate::testutil::HomeSandbox::new();
-        let mut app = bare_app();
-        mascot_idle_at(&mut app, 30_000);
-        app.update_compact(rows, cols);
-        fail_a_refresh(&mut app);
-        assert_eq!(
-            app.mascot.playing_anim(),
-            None,
-            "{rows}x{cols} played a hidden event"
-        );
-        app.update_compact(14, fit);
-        app.mascot.tick(30_080);
-        assert_eq!(
-            app.mascot.playing_anim(),
-            None,
-            "a hidden event played later"
-        );
-        fail_a_refresh(&mut app);
-        assert_eq!(
-            app.mascot.playing_anim(),
-            Some(crate::tui::clawd::Anim::Sneeze),
-            "{rows}x{cols} then {fit} cols"
-        );
-    }
 }
 
 /// The Config row flips `reduce_motion`, saves it, and stills the mascot at

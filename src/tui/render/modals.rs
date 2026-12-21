@@ -3012,7 +3012,25 @@ fn draw_help(frame: &mut Frame<'_>, area: Rect, app: &App) {
         .filter(|(k, _)| !shadowed.contains(k))
         .collect();
 
-    let mut lines: Vec<BodyLine> = Vec::new();
+    // The about block: the mascot, with the version the header no longer
+    // carries beside its first row.
+    let mut lines: Vec<BodyLine> = app
+        .mascot
+        .draw(app.anim_ms())
+        .into_iter()
+        .enumerate()
+        .map(|(i, mut line)| {
+            if i == 0 {
+                line.push_span(Span::styled("  clauth", theme::primary().bold()));
+                line.push_span(Span::styled(
+                    format!(" v{}", super::header::VERSION),
+                    theme::muted(),
+                ));
+            }
+            line.into()
+        })
+        .collect();
+    lines.push(Line::from("").into());
     if !nav.is_empty() {
         lines.extend(key_section("tabs", nav));
     }
@@ -3060,7 +3078,22 @@ fn glyph_rows() -> Vec<(Span<'static>, &'static str)> {
     let active =
         |mark: &'static str| Span::styled(mark, Style::default().fg(theme::accent_2_color()));
     vec![
-        (active(theme::active_claude_rest()), "active claude account"),
+        (
+            Span::styled(theme::FEEDING, theme::feed()),
+            "the account feeding now",
+        ),
+        (
+            Span::styled(theme::RAIL, theme::muted()),
+            "the feed line: the chain in switch order",
+        ),
+        (
+            Span::styled(theme::DRY, theme::spent()),
+            "a chain member that cannot feed",
+        ),
+        (
+            Span::styled(theme::TICK, theme::secondary()),
+            "a window's switch line",
+        ),
         (active(theme::active_codex_mark()), "active codex account"),
         (active(theme::active_shunt_mark()), "active, via shunt"),
         (

@@ -1259,8 +1259,8 @@ fn shunt_card_pages_by_viewport_minus_one_and_resettles_focus() {
     let mut app = app_with(check);
     handle_key(&mut app, crate::testutil::key(KeyCode::Enter));
     assert_eq!(app.services.focus, ServicesFocus::Detail);
-    let _ = draw_frame(&app, 80, 14);
-    // 30 lines at 80x14 leave an 8-line card: one page = 7 lines.
+    let _ = draw_frame(&app, 80, 12);
+    // 30 lines at 80x12 leave an 8-line card: one page = 7 lines.
     assert_eq!(
         app.services.shunt_viewport.get(),
         8,
@@ -1272,7 +1272,7 @@ fn shunt_card_pages_by_viewport_minus_one_and_resettles_focus() {
         7,
         "the card pages by viewport - 1 = 7"
     );
-    let rows = draw_frame(&app, 80, 14);
+    let rows = draw_frame(&app, 80, 12);
     // At scroll 7 the first action line in view is `enabled` (row 9).
     assert_eq!(
         app.services.focused_shunt_focus().map(|s| s.kind()),
@@ -1325,7 +1325,7 @@ fn shunt_page_keeps_held_focus_when_a_resize_fits_the_card() {
         shunt_action_start: Some(0),
     };
     let mut app = app_with(check);
-    let mut term = Terminal::new(TestBackend::new(80, 14)).unwrap();
+    let mut term = Terminal::new(TestBackend::new(80, 12)).unwrap();
     term.draw(|f| super::super::draw(f, &app)).unwrap();
     handle_key(&mut app, crate::testutil::key(KeyCode::Enter));
     assert_eq!(app.services.focus, ServicesFocus::Detail);
@@ -1341,7 +1341,7 @@ fn shunt_page_keeps_held_focus_when_a_resize_fits_the_card() {
     );
     // Grow the terminal so the card fits: the rendered offset clamps to 0 while
     // the stored scroll stays above the new bound.
-    term.backend_mut().resize(80, 50);
+    term.backend_mut().resize(80, 48);
     term.autoresize().unwrap();
     term.draw(|f| super::super::draw(f, &app)).unwrap();
     assert_eq!(
@@ -4306,7 +4306,7 @@ fn herdr_form_keeps_its_selected_row_in_view_across_adjacent_moves_and_resize() 
     let mut app = herdr_options_app(healthy_config());
     app.tab = crate::tui::app::Tab::Services;
     app.services.herdr_options_cursor = 5;
-    let mut term = Terminal::new(TestBackend::new(80, 14)).unwrap();
+    let mut term = Terminal::new(TestBackend::new(80, 12)).unwrap();
     term.draw(|f| super::super::draw(f, &app)).unwrap();
     let bottom = crate::testutil::buffer_rows(term.backend().buffer());
     assert!(
@@ -4372,7 +4372,7 @@ fn herdr_form_keeps_its_selected_row_in_view_across_adjacent_moves_and_resize() 
         Some(top),
         "the drawn herdr form stays on its saved offset"
     );
-    term.backend_mut().resize(70, 14);
+    term.backend_mut().resize(70, 12);
     term.autoresize().unwrap();
     term.draw(|f| super::super::draw(f, &app)).unwrap();
     // At 70 columns the popup-width row wraps, so the form grows to 14 lines
@@ -4384,7 +4384,7 @@ fn herdr_form_keeps_its_selected_row_in_view_across_adjacent_moves_and_resize() 
         4,
         "a narrower herdr form keeps a saved view that still fits"
     );
-    term.backend_mut().resize(80, 15);
+    term.backend_mut().resize(80, 13);
     term.autoresize().unwrap();
     term.draw(|f| super::super::draw(f, &app)).unwrap();
     // Back at 80 columns and one row taller, the bottom offset is 13 - 9 = 4,
@@ -4395,7 +4395,7 @@ fn herdr_form_keeps_its_selected_row_in_view_across_adjacent_moves_and_resize() 
         4,
         "a grown herdr form keeps a saved view at its new bottom"
     );
-    term.backend_mut().resize(80, 45);
+    term.backend_mut().resize(80, 43);
     term.autoresize().unwrap();
     term.draw(|f| super::super::draw(f, &app)).unwrap();
     assert_eq!(
@@ -4403,10 +4403,10 @@ fn herdr_form_keeps_its_selected_row_in_view_across_adjacent_moves_and_resize() 
         0,
         "fitting herdr form resets the offset"
     );
-    term.backend_mut().resize(80, 14);
+    term.backend_mut().resize(80, 12);
     term.autoresize().unwrap();
     term.draw(|f| super::super::draw(f, &app)).unwrap();
-    // Back at 80x14 the saved 0 follows the second option (line 7) down to
+    // Back at 80x12 the saved 0 follows the second option (line 7) down to
     // 7 + 1 + 2 - 8; the same cursor and size read 4 above, so no view
     // derived from the frame alone meets both.
     assert_eq!(
@@ -5154,15 +5154,15 @@ fn down_scrolls_the_refused_card_one_line_each_to_its_last_words() {
         None,
     );
 
-    let _ = draw_frame(&app, 80, 20);
+    let _ = draw_frame(&app, 80, 18);
     handle_key(&mut app, crate::testutil::key(KeyCode::Enter));
-    assert_eq!(caret_stop(&draw_frame(&app, 80, 20)), Some("enabled"));
+    assert_eq!(caret_stop(&draw_frame(&app, 80, 18)), Some("enabled"));
 
     handle_key(&mut app, crate::testutil::key(KeyCode::Down));
-    assert_eq!(caret_stop(&draw_frame(&app, 80, 20)), Some("admin"));
+    assert_eq!(caret_stop(&draw_frame(&app, 80, 18)), Some("admin"));
 
     let max = usize::from(app.services.detail_max_scroll.get());
-    assert!(max > 0, "the refused card overflows 80x20");
+    assert!(max > 0, "the refused card overflows 80x18");
     // Landing on the admin fix pads `SCROLL_PAD` rows below it (the render's
     // follow), so the landing itself advances the scroll to exactly one row
     // below the top; each further ↓ scrolls exactly one rendered line through
@@ -5182,12 +5182,12 @@ fn down_scrolls_the_refused_card_one_line_each_to_its_last_words() {
             "one line per press"
         );
         assert_eq!(
-            caret_stop(&draw_frame(&app, 80, 20)),
+            caret_stop(&draw_frame(&app, 80, 18)),
             Some("admin"),
             "focus stays on the admin fix while in the padded band"
         );
     }
-    let screen = draw_frame(&app, 80, 20).join("\n");
+    let screen = draw_frame(&app, 80, 18).join("\n");
     assert!(
         screen.contains("move again"),
         "the refusal's last words are reachable:\n{screen}"
@@ -5585,11 +5585,11 @@ fn a_vanished_held_stop_re_settles_to_the_first_stop_in_the_band() {
     };
     let mut app =
         config_view_app_with_tokens(view.clone(), std::collections::HashSet::new(), tokens);
-    let _ = draw_frame(&app, 100, 16);
+    let _ = draw_frame(&app, 100, 14);
     handle_key(&mut app, crate::testutil::key(KeyCode::Enter));
     for _ in 0..60 {
         handle_key(&mut app, crate::testutil::key(KeyCode::Down));
-        let Some(f) = shunt_walk_frame_focused(&app, 100, 16) else {
+        let Some(f) = shunt_walk_frame_focused(&app, 100, 14) else {
             continue;
         };
         if f.pane[f.caret].contains("alice") {
@@ -5619,7 +5619,7 @@ fn a_vanished_held_stop_re_settles_to_the_first_stop_in_the_band() {
     app.services.checks = vec![card];
     app.services.shunt_tokens = shrunken;
     app.services.shunt_drafts = drafts;
-    let _ = draw_frame(&app, 100, 16);
+    let _ = draw_frame(&app, 100, 14);
     let settled = app
         .services
         .focused_shunt_focus()
@@ -5633,7 +5633,7 @@ fn a_vanished_held_stop_re_settles_to_the_first_stop_in_the_band() {
     // The re-settle lands inside the band, so the render's follow has nothing
     // to move on the next draw.
     let settled_scroll = app.services.shunt_scroll.get();
-    let _ = draw_frame(&app, 100, 16);
+    let _ = draw_frame(&app, 100, 14);
     assert_eq!(
         app.services.shunt_scroll.get(),
         settled_scroll,
@@ -5883,7 +5883,7 @@ fn services_generic_detail_pages_by_hand_pinned_offset() {
     };
     let mut app = app_with(check);
     app.services.focus = ServicesFocus::Detail;
-    let _ = draw_frame(&app, 80, 14);
+    let _ = draw_frame(&app, 80, 12);
     handle_key(&mut app, crate::testutil::key(KeyCode::PageDown));
     assert_eq!(
         app.services.detail_scroll, 7,
@@ -6710,10 +6710,10 @@ fn the_shunt_page_keys_keep_two_rows_past_their_focus() {
         shunt_action_start: Some(0),
     };
     let mut app = app_with(check);
-    let _ = draw_frame(&app, 80, 14);
+    let _ = draw_frame(&app, 80, 12);
     handle_key(&mut app, crate::testutil::key(KeyCode::Enter));
     handle_key(&mut app, crate::testutil::key(KeyCode::PageDown));
-    let f = shunt_walk_frame(&app, 80, 14);
+    let f = shunt_walk_frame(&app, 80, 12);
     assert_eq!(
         app.services.shunt_scroll.get(),
         7,
@@ -6765,14 +6765,14 @@ fn a_text_scroll_drops_the_caret_once_the_focused_row_nears_the_top() {
         Some(MovePlanOutcome::Refused(refusal)),
         None,
     );
-    let _ = draw_frame(&app, 80, 16);
+    let _ = draw_frame(&app, 80, 14);
     handle_key(&mut app, crate::testutil::key(KeyCode::Enter));
-    // Walk onto the admin fix; at 80x16 its block sits just above the fold so
+    // Walk onto the admin fix; at 80x14 its block sits just above the fold so
     // the scroll range below is long enough to drive its row into the top band.
     let mut on_admin = false;
     for _ in 0..6 {
         handle_key(&mut app, crate::testutil::key(KeyCode::Down));
-        if caret_stop(&draw_frame(&app, 80, 16)) == Some("admin") {
+        if caret_stop(&draw_frame(&app, 80, 14)) == Some("admin") {
             on_admin = true;
             break;
         }
@@ -6782,14 +6782,14 @@ fn a_text_scroll_drops_the_caret_once_the_focused_row_nears_the_top() {
     let mut dropped = false;
     let mut press = 0;
     while press < 60 {
-        let Some(f_before) = shunt_walk_frame_focused(&app, 80, 16) else {
+        let Some(f_before) = shunt_walk_frame_focused(&app, 80, 14) else {
             dropped = true;
             break;
         };
         let scroll_before = f_before.row - f_before.caret;
         handle_key(&mut app, crate::testutil::key(KeyCode::Down));
         press += 1;
-        match shunt_walk_frame_focused(&app, 80, 16) {
+        match shunt_walk_frame_focused(&app, 80, 14) {
             Some(f_after) => {
                 let scroll_after = f_after.row - f_after.caret;
                 assert_eq!(scroll_after, scroll_before + 1, "one line per press");
