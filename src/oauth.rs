@@ -2622,7 +2622,11 @@ fn land_staged_pair_carrying(
              old one: {e:#}"
         );
     }
-    if outcome == StageOutcome::Landed && config.lock().is_ok_and(|cfg| cfg.is_auth_broken(name)) {
+    if outcome == StageOutcome::Landed
+        && config
+            .lock()
+            .is_ok_and(|cfg| cfg.state.is_auth_broken(name))
+    {
         mark_auth_broken(config, name, false);
     }
     Ok((outcome, landed))
@@ -4082,7 +4086,7 @@ fn roll_from_stored_chain(
     let Ok(cfg) = config.lock() else {
         return RollAttempt::ChainStale;
     };
-    let flagged = cfg.is_auth_broken(name);
+    let flagged = cfg.state.is_auth_broken(name);
     let chain = cfg
         .find(name)
         .and_then(|p| p.credentials.as_ref())
@@ -4143,7 +4147,7 @@ fn oauth_shape(
         profile.access_token_expires_at(),
         profile.refresh_token().map(str::to_string),
         profile.scopes_joined(),
-        cfg.is_auth_broken(name),
+        cfg.state.is_auth_broken(name),
     ))
 }
 

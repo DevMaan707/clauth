@@ -144,7 +144,13 @@ impl Row {
             org_refused: claude && crate::profile_json::is_org_refused_cached(typed_name),
             stale: entry.stale,
             usage_login: [
-                (entry.auth_status.as_str() == "broken").then_some("login expired"),
+                (entry.auth_status.as_str() == "broken")
+                    .then_some("login expired")
+                    // A dead pair its setup token outlives: the account still
+                    // serves, only its usage figures went stale.
+                    .or_else(|| {
+                        (claude && config.state.is_auth_broken(typed_name)).then_some("token only")
+                    }),
                 profile
                     .is_some_and(|p| crate::fallback::third_party_key_rejected(p, typed_name))
                     .then(|| {

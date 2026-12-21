@@ -1333,6 +1333,65 @@ fn set_auth_broken_reports_transitions_and_is_idempotent() {
     );
 }
 
+// A dead OAuth pair beside a live setup token (the sidecar a switch installs
+// ahead of the pair) does not bench the profile: not broken, no dead-credential
+// rung, still a walk candidate, while the pair's own quarantine stays for the
+// code that would spend it. A refusal of the token itself does bench it.
+#[test]
+fn a_dead_pair_beside_a_live_setup_token_stays_usable_until_the_token_is_refused() {
+    let _home = HomeSandbox::new();
+    let name = ProfileName::from("tok");
+    let next_name = ProfileName::from("next");
+    crate::testutil::register_names(&["tok", "next"]);
+    let mut tok = crate::testutil::blank_profile(&name);
+    tok.credentials = Some(crate::testutil::oauth_pair("tok"));
+    tok.has_long_lived_sidecar = true;
+    save_profile(&tok).expect("save tok");
+    crate::testutil::write_long_lived_sidecar(&name);
+    tok.setup_token_digest = crate::claude::installed_session_token(&name)
+        .and_then(|token| crate::usage::OAuthIdentity::for_setup_token(&token).setup_token);
+    let mut next = crate::testutil::blank_profile(&next_name);
+    next.credentials = Some(crate::testutil::oauth_pair("next"));
+    let mut config = AppConfig {
+        state: AppState {
+            active_profile: Some(next_name.clone()),
+            profiles: vec![name.clone(), next_name.clone()],
+            fallback_chain: vec![name.clone(), next_name.clone()],
+            ..AppState::default()
+        },
+        profiles: vec![tok, next],
+    };
+    config.set_auth_broken(&name, true);
+    let none = HashSet::new();
+
+    assert!(
+        config.state.is_auth_broken(&name),
+        "the pair stays quarantined"
+    );
+    assert!(
+        !config.is_auth_broken(&name),
+        "the setup token keeps it usable"
+    );
+    assert_eq!(
+        crate::fallback::dead_credential_reason(&config, &config.profiles[0], &none),
+        None
+    );
+    let snapshot = crate::fallback::snapshot_chain(&config, &none).expect("snapshot");
+    assert!(snapshot.broken.is_empty(), "still a walk candidate");
+
+    crate::testutil::refuse_setup_token(&mut config.profiles[0]);
+    assert!(
+        config.is_auth_broken(&name),
+        "a refused token is a dead login"
+    );
+    assert_eq!(
+        crate::fallback::dead_credential_reason(&config, &config.profiles[0], &none),
+        Some(crate::fallback::BlockedReason::AuthBroken)
+    );
+    let snapshot = crate::fallback::snapshot_chain(&config, &none).expect("snapshot");
+    assert_eq!(snapshot.broken, vec![name]);
+}
+
 // A quarantined account must survive a save/load of profiles.toml, and an older
 // state file written before the field existed must still load (serde default →
 // empty), or upgrading would either forget a dead login or fail to parse.

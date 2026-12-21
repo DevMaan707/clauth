@@ -1218,8 +1218,9 @@ pub(crate) struct ChainSnapshot {
     /// Snapshot of `AppState::switch_off_when_spent` — drives the switch-off-all decision.
     pub(crate) switch_off_when_spent: bool,
     /// Snapshot of `AppState::auth_broken` — members whose OAuth refresh is
-    /// revoked/invalid (AUTH-1). Excluded from every walk pass so a dead token
-    /// is never installed unattended.
+    /// revoked/invalid (AUTH-1), minus those whose sessions run on a live setup
+    /// token ([`AppConfig::is_auth_broken`]). Excluded from every walk pass so a
+    /// dead token is never installed unattended.
     pub(crate) broken: Vec<ProfileName>,
     /// Snapshot of `AppState::burn_aware_switching` (issue #8 follow-up b) —
     /// gates whether the ACTIVE-side check in `next_auto_switch_target`
@@ -1612,7 +1613,13 @@ fn build_chain_snapshot(
         active,
         chain,
         switch_off_when_spent: config.state.switch_off_when_spent,
-        broken: config.state.auth_broken.clone(),
+        broken: config
+            .state
+            .auth_broken
+            .iter()
+            .filter(|n| config.is_auth_broken(n))
+            .cloned()
+            .collect(),
         burn_aware: config.state.burn_aware_switching,
         walk_order: config.state.walk_order(),
         interval_ms,

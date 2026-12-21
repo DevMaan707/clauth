@@ -462,7 +462,7 @@ pub(crate) fn auto_start_queue_members(
             p.auto_start
                 && !p.is_disabled()
                 && p.access_token().is_some()
-                && !config.is_auth_broken(&p.name)
+                && !config.state.is_auth_broken(&p.name)
                 && !canceled(&p.name)
                 && !marked(&p.name)
                 && !blocked.contains(&p.name)

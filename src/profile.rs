@@ -1607,10 +1607,16 @@ impl AppConfig {
         self.is_home_on(name, Local::now().weekday(), key_rejected)
     }
 
-    /// True when `name`'s last OAuth refresh was rejected as revoked/invalid
-    /// (AUTH-1). Such a profile is skipped by the fallback chain walk.
+    /// True when `name`'s login is dead: its last OAuth refresh was rejected as
+    /// revoked/invalid (AUTH-1) and its sessions have nothing else to run on.
+    /// Such a profile is skipped by the fallback chain walk and reads broken on
+    /// every surface. A static setup token a switch installs ahead of the pair
+    /// ([`runs_on_live_setup_token`]) keeps the profile usable: the dead pair
+    /// only costs its usage figures, and a refusal of the token itself is its
+    /// own verdict. Code that spends or repairs the pair itself reads the raw
+    /// quarantine, [`AppState::is_auth_broken`].
     pub(crate) fn is_auth_broken(&self, name: &ProfileName) -> bool {
-        self.state.is_auth_broken(name)
+        self.state.is_auth_broken(name) && !self.find(name).is_some_and(runs_on_live_setup_token)
     }
 
     /// Mark or clear `name`'s auth-broken flag. Returns `true` when the set
@@ -1670,6 +1676,22 @@ impl AppConfig {
         }
         self.state.rename_all_occurrences(old, new, held);
     }
+}
+
+/// Whether `p`'s sessions run on a static setup token that is still good: a
+/// switch installs that long-lived sidecar ahead of the OAuth pair
+/// ([`crate::usage::dead_login_is_setup_token`]), so a dead pair does not stop
+/// them. Not for a rolling-token profile, whose sidecar is the pair's own
+/// bearer and dies with it. The token must be inside its own clock (the
+/// install gate refuses a clock-dead one) and carry no dead-login verdict of
+/// its own ([`crate::fallback::third_party_key_rejected`]). Reads disk, so
+/// [`AppConfig::is_auth_broken`] asks only for a quarantined profile.
+fn runs_on_live_setup_token(p: &Profile) -> bool {
+    !p.rolling_token
+        && crate::usage::dead_login_is_setup_token(p)
+        && crate::claude::session_token_status(&p.name)
+            .is_some_and(|s| !s.is_danger(crate::usage::now_ms() as i64))
+        && !crate::fallback::third_party_key_rejected(p, &p.name)
 }
 
 /// Per-account model knobs written into the profile's Claude Code `settings.json`.
