@@ -201,7 +201,7 @@ fn a_spent_week_crosses_its_rail_and_names_its_refill() {
 }
 
 /// Under 48 columns the table draws figures only: no track, tick or block
-/// anywhere, every name whole.
+/// anywhere, every name whole, and no note cut short.
 #[test]
 fn a_narrow_panel_draws_figures_without_gauges() {
     let _home = HomeSandbox::new();
@@ -219,6 +219,8 @@ fn a_narrow_panel_draws_figures_without_gauges() {
             !row.contains(['·', '╎', '█']),
             "a gauge at 44 columns: {row}"
         );
+        // A note draws whole or not at all.
+        assert!(!row.contains('…'), "a clipped name or note: {row}");
     }
     assert!(
         rows[1].contains("ajay") && rows[1].contains(" 71"),

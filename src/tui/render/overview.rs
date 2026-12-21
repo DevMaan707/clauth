@@ -38,8 +38,6 @@ const FIG: usize = 3;
 const ACCOUNT: &str = "account";
 /// Narrowest a name cuts to once nothing else gives way.
 const NAME_FLOOR: usize = 4;
-/// Narrowest note worth drawing; under it the note column drops.
-const NOTE_MIN: usize = 4;
 
 /// One window's cell: a reading against its switch line (`None` for a row
 /// with no line, a codex or pool account), the no-5h-limit word, a text in
@@ -857,17 +855,17 @@ fn tank_line(tank: &Tank, cols: Columns, width: usize, selected: bool) -> Line<'
     }
     spans.push(Span::raw("  "));
     spans.extend(fuel_spans(tank, &tank.seven, cols.gauge));
-    // The note column: a spent week's refill, else the note.
+    // The note column: a spent week's refill, else the note, drawn whole or
+    // not at all (a clipped reason reads as noise).
     let note = match &tank.spent {
         Some(text) => Some((text.clone(), theme::spent())),
         None => tank.note.clone(),
     };
-    let room = width.saturating_sub(cols.note_at());
     if let Some((text, style)) = note
-        && room >= NOTE_MIN
+        && grapheme_cells(&text) <= width.saturating_sub(cols.note_at())
     {
         spans.push(Span::raw("  "));
-        spans.push(Span::styled(truncate(&text, room), style));
+        spans.push(Span::styled(text, style));
     }
     Line::from(spans)
 }
