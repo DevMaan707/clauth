@@ -10713,6 +10713,9 @@ fn no_usage_source_leaves_disabled_ness_to_the_disabled_rung() {
 /// and every rung above it still outranks it.
 #[test]
 fn no_usage_marks_a_member_clauth_cannot_measure_whatever_reading_it_holds() {
+    // The auth-broken arm below asks whether the member's setup token is live,
+    // a disk read.
+    let _home = crate::testutil::HomeSandbox::new();
     let keeper = || {
         mark_fresh(with_oauth_login(profile_with_util(
             "keep",
