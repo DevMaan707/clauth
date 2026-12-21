@@ -1010,7 +1010,7 @@ fn disabled_and_canceled_share_the_marker_shape_and_split_on_hue() {
 /// it is deep-stuck; an unmeasured member is never read at all and the walk
 /// never leaves it.
 ///
-/// The shape is SOLID (`◆`), not the dotted `◌`: a hairline glyph carries
+/// The shape is full-weight (`?`), not the dotted `◌`: a hairline glyph carries
 /// almost none of this palette's pastel amber, so `◌` reads as a light grey
 /// ring, and it is the Usage tab's queued-refresh dot besides. The pill carries
 /// the warning hue too, so the card is charged even where the 1-cell mark is off
@@ -1020,7 +1020,7 @@ fn stale_and_no_usage_split_on_shape_and_on_hue() {
     let _tier = crate::testutil::TierSandbox::new(crate::tui::theme::Tier::Full);
     let stale = reason_marker(&BlockedReason::Stale);
     let none = reason_marker(&BlockedReason::NoUsage);
-    assert_eq!(none.content, "◆", "its own shape, and a solid one");
+    assert_eq!(none.content, "?", "its own shape, and a full-weight one");
     assert_ne!(none.content, stale.content, "not stale's shape");
     assert_eq!(none.style.fg, theme::warning().fg, "warning, not faint");
     assert_ne!(none.style.fg, stale.style.fg, "not stale's hue either");
@@ -1167,7 +1167,7 @@ fn a_member_clauth_cannot_measure_opens_its_card_on_the_no_usage_pill() {
 
 /// Turning the probe on gives such a member a way to be measured, so the card
 /// loses the `can't read usage` pill and its hazard, and the chain loses the
-/// `◆`, through the one rule `no_usage_source` keeps. The control: the same
+/// `?`, through the one rule `no_usage_source` keeps. The control: the same
 /// member with the probe off carries both.
 #[test]
 fn a_member_the_probe_reads_carries_no_no_usage_pill_or_mark() {
@@ -3293,7 +3293,7 @@ fn the_blocked_reason_marker_holds_the_rows_last_content_column() {
     );
 }
 
-/// The selector marks a member clauth cannot measure with `◆` in the same
+/// The selector marks a member clauth cannot measure with `?` in the same
 /// last content column every other marker holds. The fixture installs the
 /// sidecar in the app's own cache, which is where the render path reads it: a
 /// `NotLongLived` mis-fill is NOT this shape (the split stays disengaged, so
@@ -3333,7 +3333,7 @@ fn the_selector_marks_a_member_clauth_cannot_measure() {
         vec![
             "╭─ CHAIN ────────────────────╮".to_string(),
             "│ ❯  #1 ok                   │".to_string(),
-            "│    #2 blind              ◆ │".to_string(),
+            "│    #2 blind              ? │".to_string(),
             "│                            │".to_string(),
             "╰────────────────────────────╯".to_string(),
         ],

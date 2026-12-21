@@ -459,7 +459,7 @@ fn draw_chain_detail(
 
 /// The Fallback selector-row mark for a member clauth cannot measure; the help
 /// legend takes its glyph from here.
-const DIAG_NO_USAGE_GLYPH: &str = "◆";
+const DIAG_NO_USAGE_GLYPH: &str = "?";
 
 /// 1-cell selector marker for a member's worst blocked reason: color bands the
 /// severity, the glyph shape names the reason (the detail pill spells it out in
@@ -472,7 +472,7 @@ const DIAG_NO_USAGE_GLYPH: &str = "◆";
 /// where this ladder picks the disabled one, so distinct shapes made the same
 /// account wear two glyphs on one screen.
 ///
-/// `NoUsage` takes `◆` at the warning hue, not `Stale`'s faint `⋯`: the two part
+/// `NoUsage` takes `?` at the warning hue, not `Stale`'s faint `⋯`: the two part
 /// on what the walk does with them, since a deep-stuck stale active gets walked
 /// off and an unmeasured one never does, see
 /// [`crate::fallback::no_usage_hazard`]. A dotted `◌` at the warning hue does
@@ -485,12 +485,13 @@ const DIAG_NO_USAGE_GLYPH: &str = "◆";
 /// would break the legend's one-shape-one-sense rule across tabs, which no test
 /// here can see.
 ///
-/// So the shape is solid, which is what lets a 1-cell mark carry a pastel at
-/// all. `◆` and not `▲`, which would read as a rising figure beside the usage
-/// gauges, and not `■`, which is the gauge's own block shape (`▰▱`). No other
-/// marker is a diamond, and it stays distinct from `◔` (the 5h mark), which
-/// cannot co-occur with this rung anyway: that one needs a reading past its
-/// line, this one fires only when no reading is acting at all.
+/// So the shape is a full-weight text glyph, as `$`, `¢` and `~` are, which is
+/// what lets a 1-cell mark carry a pastel at all: `?` names what clauth lacks.
+/// Not `◆`, which marks the account feeding now on the Overview; not `▲`,
+/// which would read as a rising figure beside the usage gauges; not `■`,
+/// which is the gauge's own block shape (`▰▱`). It stays distinct from `◔`
+/// (the 5h mark), which cannot co-occur with this rung anyway: that one needs
+/// a reading past its line, this one fires only when no reading is acting.
 pub(super) fn reason_marker(reason: &BlockedReason) -> Span<'static> {
     let (glyph, style) = match reason {
         BlockedReason::Disabled => ("⊖", theme::faint()),
