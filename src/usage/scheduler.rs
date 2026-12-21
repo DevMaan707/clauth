@@ -5070,7 +5070,7 @@ pub(crate) fn collect_token_seeds(config: &crate::profile::AppConfig) -> Vec<Tok
                 refresh_token: oauth.refresh_token.clone(),
                 auto_start: p.auto_start,
                 access_expires_at: oauth.expires_at,
-                auth_broken: config.is_auth_broken(&p.name),
+                auth_broken: config.state.is_auth_broken(&p.name),
             })
         })
         .collect()
@@ -8882,7 +8882,7 @@ fn claude_resets_tick_flagged(
         let mut candidates: Vec<(ProfileName, String)> = Vec::new();
         for p in config
             .enabled_profiles()
-            .filter(|p| !config.is_auth_broken(&p.name))
+            .filter(|p| !config.state.is_auth_broken(&p.name))
         {
             let Some(oauth) = usage_poll_pair(p) else {
                 continue;
@@ -12827,7 +12827,10 @@ pub(super) fn claude_rolling_tick<'g>(
         // 15-minute cadence on top of the poll leg's own backoff, retrying a
         // roll that `roll_from_stored_chain` routes to `ChainStale` by flag.
         // Read AFTER the gate, which is what may have just raised it.
-        let flagged = config.lock().ok().is_some_and(|c| c.is_auth_broken(&name));
+        let flagged = config
+            .lock()
+            .ok()
+            .is_some_and(|c| c.state.is_auth_broken(&name));
         let kind = if flagged {
             HoldKind::ReloginShaped
         } else {

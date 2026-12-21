@@ -1235,7 +1235,7 @@ pub(crate) fn refuse_if_chain_dead(
     profile: Option<&crate::profile::Profile>,
     name: &ProfileName,
 ) -> Result<()> {
-    if !config.is_auth_broken(name) {
+    if !config.state.is_auth_broken(name) {
         return Ok(());
     }
     anyhow::bail!("{}", dead_chain_sentence(profile, name))
@@ -2815,7 +2815,11 @@ fn land_staged_pair_carrying(
              old one: {e:#}"
         );
     }
-    if outcome == StageOutcome::Landed && config.lock().is_ok_and(|cfg| cfg.is_auth_broken(name)) {
+    if outcome == StageOutcome::Landed
+        && config
+            .lock()
+            .is_ok_and(|cfg| cfg.state.is_auth_broken(name))
+    {
         mark_auth_broken(config, name, false);
     }
     Ok((outcome, landed))
@@ -4279,7 +4283,7 @@ fn stored_chain_stamps(config: &crate::profile::ConfigHandle, name: &ProfileName
             .and_then(|c| c.claude_ai_oauth.clone()),
     };
     let hybrid = profile.is_some_and(|p| !p.is_oauth());
-    let flagged = cfg.is_auth_broken(name);
+    let flagged = cfg.state.is_auth_broken(name);
     drop(cfg);
     let Some(chain) = chain else {
         return false;
@@ -4532,7 +4536,7 @@ fn roll_from_stored_chain(
     let Ok(cfg) = config.lock() else {
         return RollAttempt::ChainStale;
     };
-    let flagged = cfg.is_auth_broken(name);
+    let flagged = cfg.state.is_auth_broken(name);
     let profile = cfg.find(name);
     if profile.is_some_and(|p| !p.spends_oauth_chain()) {
         return RollAttempt::NeverSpent;
@@ -4597,7 +4601,7 @@ fn oauth_shape(
         profile.access_token_expires_at(),
         profile.refresh_token().map(str::to_string),
         profile.scopes_joined(),
-        cfg.is_auth_broken(name),
+        cfg.state.is_auth_broken(name),
     ))
 }
 
