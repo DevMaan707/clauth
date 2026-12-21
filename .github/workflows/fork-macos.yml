@@ -8,7 +8,7 @@ name: fork macos build
 on:
   workflow_dispatch:
   push:
-    branches: [devmaan/custom]
+    branches: [mommy, devmaan/custom]
 
 env:
   CARGO_NET_RETRY: "10"
