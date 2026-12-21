@@ -1,0 +1,27 @@
+name: fork macos build
+
+# Fork-only: builds the macOS arm64 binary for devmaan/custom so it never has
+# to be compiled on the owner's Mac. Download with `gh run download`.
+on:
+  workflow_dispatch:
+  push:
+    branches: [devmaan/custom]
+
+env:
+  CARGO_NET_RETRY: "10"
+  CARGO_HTTP_MULTIPLEXING: "false"
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: build
+        run: cargo build --release --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clauth-macos-aarch64
+          path: target/release/clauth
+          if-no-files-found: error
