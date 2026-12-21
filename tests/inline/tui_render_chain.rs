@@ -5066,6 +5066,8 @@ fn moving_the_selector_to_another_member_clears_the_cards_tint() {
 /// member card draws them.
 #[test]
 fn a_quarantined_proxy_members_card_names_the_login_through_its_proxy() {
+    // Auth-broken asks whether the member's setup token is live, a disk read.
+    let _home = crate::testutil::HomeSandbox::new();
     let card = |proxy: bool| {
         let (mut px, readings) = profile("px", 95.0, 10.0, 3600);
         px.proxy = proxy.then(|| crate::profile::ProxyAccount {

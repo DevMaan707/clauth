@@ -19481,6 +19481,8 @@ fn scan_recovery_never_relinks_to_a_canceled_member() {
 /// never be a relink target (mirrors the disabled exclusion above).
 #[test]
 fn scan_recovery_never_relinks_to_an_auth_broken_member() {
+    // Auth-broken asks whether the member's setup token is live, a disk read.
+    let _home = crate::testutil::HomeSandbox::new();
     use super::{FetchStatus, KickBlocks, PendingSwitch, StatusStore, scan_recovery};
     use crate::profile::{AppConfig, AppState, Profile};
 
