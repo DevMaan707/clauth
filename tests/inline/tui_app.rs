@@ -18580,6 +18580,15 @@ fn app_with_unlinked_profiles(profiles: Vec<crate::profile::Profile>) -> App {
     })
 }
 
+/// Takes every account out of the fallback chain, in memory and on disk, so
+/// an Overview reorder walks the roster rather than the chain.
+fn unchain(app: &App) {
+    app.config().state.fallback_chain.clear();
+    let mut on_disk = crate::profile::load_app_state().expect("load the fixture state");
+    on_disk.fallback_chain.clear();
+    crate::profile::save_app_state(&on_disk).expect("persist the empty chain");
+}
+
 #[test]
 fn no_active_banner_without_spent_evidence() {
     let _home = crate::testutil::HomeSandbox::new();
@@ -19972,6 +19981,7 @@ fn a_reorder_records_the_account_it_moved_across_an_interleaved_removal() {
         crate::testutil::blank_profile(&ProfileName::from("c")),
         crate::testutil::blank_profile(&ProfileName::from("d")),
     ]);
+    unchain(&app);
     for _ in 0..2 {
         super::handle_key(&mut app, key(KeyCode::Down));
     }
@@ -72797,6 +72807,7 @@ fn an_overview_reorder_passes_a_hidden_disabled_account() {
         saved_account("b", true),
         saved_account("c", false),
     ]);
+    unchain(&app);
     app.tab = Tab::Overview;
     let order = |app: &App| -> Vec<String> {
         app.config()
@@ -72815,6 +72826,40 @@ fn an_overview_reorder_passes_a_hidden_disabled_account() {
     assert_eq!(order(&app), ["b", "a", "c"]);
     assert_eq!(app.overview_cursor, 0);
     assert_eq!(app.profile_cursor.read(), 1);
+}
+
+/// The Overview lists the chain in switch order, so Shift+arrow on a chain
+/// member trades its place in the chain and leaves the roster alone; the
+/// cursor rides the moved row.
+#[test]
+fn an_overview_reorder_on_the_feed_line_trades_chain_places() {
+    use super::{KeyEvent, KeyModifiers, handle_key};
+    let _home = crate::testutil::HomeSandbox::new();
+    let mut app = app_with_unlinked_profiles(vec![
+        saved_account("a", false),
+        saved_account("b", false),
+        saved_account("c", false),
+    ]);
+    app.tab = Tab::Overview;
+    handle_key(&mut app, KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+    let cfg = app.config();
+    let names = |list: &[ProfileName]| -> Vec<String> {
+        list.iter().map(|n| n.as_str().to_string()).collect()
+    };
+    assert_eq!(names(&cfg.state.fallback_chain), ["b", "a", "c"]);
+    assert_eq!(
+        names(&cfg.state.profiles),
+        ["a", "b", "c"],
+        "the roster stays"
+    );
+    drop(cfg);
+    assert_eq!(app.overview_cursor, 1, "the cursor rides the moved row");
+    let on_disk = crate::profile::load_app_state().expect("load the saved state");
+    assert_eq!(
+        names(&on_disk.fallback_chain),
+        ["b", "a", "c"],
+        "the new order saved"
+    );
 }
 
 /// Disabling the highlighted account from the Overview's `a` menu takes its

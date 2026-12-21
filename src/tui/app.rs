@@ -9441,9 +9441,22 @@ impl App {
     ) -> Vec<BandEntry> {
         let claude: Vec<usize> = if filter.shows_claude() {
             let cfg = self.config();
-            (0..cfg.profiles.len())
+            let mut rows: Vec<usize> = (0..cfg.profiles.len())
                 .filter(|&i| !(hide_disabled && cfg.profiles[i].is_disabled()))
-                .collect()
+                .collect();
+            // The Overview lists the fallback chain first, in switch order, so
+            // its feed line runs down one unbroken rail; every other account
+            // keeps its roster place after them.
+            if hide_disabled {
+                let chain = &cfg.state.fallback_chain;
+                rows.sort_by_key(|&i| {
+                    chain
+                        .iter()
+                        .position(|n| *n == cfg.profiles[i].name)
+                        .unwrap_or(usize::MAX)
+                });
+            }
+            rows
         } else {
             Vec::new()
         };
@@ -20109,11 +20122,19 @@ fn activate_main_item(app: &mut App) {
     }
 }
 
-/// The roster slots a `⇧↑` (`delta` < 0) or `⇧↓` moves the account under the
-/// Overview cursor between: its own and the next claude row the Overview
-/// shows that way, past any disabled account; `None` off a claude row or
-/// at that end of the shown claude rows.
-fn main_reorder_slots(app: &App, delta: i32) -> Option<(usize, usize)> {
+/// What a `⇧↑` (`delta` < 0) or `⇧↓` swaps the account under the Overview
+/// cursor with: the next claude row the Overview shows that way, past any
+/// disabled account. Two chain members trade places in switch order (the
+/// order the Overview lists them in); two accounts outside the chain trade
+/// roster slots. `None` off a claude row, at that end of the rows, or across
+/// the chain's edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MainReorder {
+    Chain(usize, usize),
+    Roster(usize, usize),
+}
+
+fn main_reorder_slots(app: &App, delta: i32) -> Option<MainReorder> {
     let Some(MainItemKind::Profile(idx)) = app.current_main_item() else {
         return None;
     };
@@ -20129,12 +20150,21 @@ fn main_reorder_slots(app: &App, delta: i32) -> Option<(usize, usize)> {
         })
         .collect();
     let at = shown.iter().position(|&i| i == idx)?;
-    let new_idx = match delta.signum() {
+    let other = match delta.signum() {
         -1 if at > 0 => shown[at - 1],
         1 if at + 1 < shown.len() => shown[at + 1],
         _ => return None,
     };
-    Some((idx, new_idx))
+    let cfg = app.config();
+    let place = |i: usize| {
+        let name = &cfg.profiles.get(i)?.name;
+        cfg.state.fallback_chain.iter().position(|n| n == name)
+    };
+    match (place(idx), place(other)) {
+        (Some(from), Some(to)) => Some(MainReorder::Chain(from, to)),
+        (None, None) => Some(MainReorder::Roster(idx, other)),
+        _ => None,
+    }
 }
 
 /// Whether `⇧↑↓` moves the account under the Overview cursor either way: the
@@ -20144,13 +20174,28 @@ pub(crate) fn main_reorder_moves(app: &App) -> bool {
 }
 
 fn reorder_main_cursor(app: &mut App, delta: i32) {
-    let Some((idx, new_idx)) = main_reorder_slots(app, delta) else {
+    let Some(reorder) = main_reorder_slots(app, delta) else {
         return;
     };
     let (result, moved) = {
         let mut cfg = app.config();
-        let result = reorder_profile(&mut cfg, idx, new_idx);
-        (result, cfg.profiles.get(new_idx).map(|p| p.name.clone()))
+        match reorder {
+            MainReorder::Roster(idx, new_idx) => {
+                let result = reorder_profile(&mut cfg, idx, new_idx);
+                (result, cfg.profiles.get(new_idx).map(|p| p.name.clone()))
+            }
+            MainReorder::Chain(from, to) => {
+                // Re-read under the guard that writes the order: a reload since
+                // the slots were resolved may have shortened the chain.
+                if from.max(to) >= cfg.state.fallback_chain.len() {
+                    return;
+                }
+                let mut order = cfg.state.fallback_chain.clone();
+                order.swap(from, to);
+                let moved = order[to].clone();
+                (set_chain_order(&mut cfg, &order).map(|_| ()), Some(moved))
+            }
+        }
     };
     if let Err(e) = result {
         app.toast(
@@ -20162,15 +20207,21 @@ fn reorder_main_cursor(app: &mut App, delta: i32) {
         );
         return;
     }
-    app.profile_cursor.set(new_idx);
-    // The moved row's place in the Overview's list, apart from its roster
-    // index by every disabled account above it.
-    if let Some(row) = app
-        .main_items()
-        .iter()
-        .position(|&item| item == MainItemKind::Profile(new_idx))
-    {
-        app.move_overview_cursor(row);
+    // The moved account's roster slot, and its place in the Overview's list,
+    // apart from its roster index by the chain order and every disabled
+    // account above it.
+    let slot = moved
+        .as_ref()
+        .and_then(|name| app.config().profiles.iter().position(|p| &p.name == name));
+    if let Some(slot) = slot {
+        app.profile_cursor.set(slot);
+        if let Some(row) = app
+            .main_items()
+            .iter()
+            .position(|&item| item == MainItemKind::Profile(slot))
+        {
+            app.move_overview_cursor(row);
+        }
     }
     app.note_delete_selection(moved);
 }
