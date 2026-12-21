@@ -34,7 +34,7 @@ use crate::usage::{
 use std::collections::HashSet;
 
 /// `XXXs` + 1 trailing space = 5 chars; spinner padded to same width.
-const TIMER_SLOT: usize = 5;
+const TIMER_SLOT: usize = 0; // patched: refresh-countdown slot removed
 /// The amber mark an unpolled row that draws a cached reading carries in its
 /// countdown slot — "these figures are last-known, not current".
 const NOT_CURRENT_MARK: &str = "⋯";
@@ -703,13 +703,7 @@ fn overview_tiers(
     let five_tier = |t: usize| t + five_excess;
     let seven_tier = |t: usize| t + seven_excess;
     let mut name = max_name.clamp(8, if total >= NAME_WIDE_AT { NAME_MAX } else { 16 });
-    let mut kind = if total >= KIND_WIDE_AT {
-        KIND_MAX
-    } else if total >= 66 {
-        12
-    } else {
-        6
-    };
+    let kind = 0; // patched: type column hidden
     // 26 = [bar]+pct+reset, 17 = [bar]+pct only.
     let mut five_hour = five_tier(if total >= FIVE_HOUR_WIDE_AT {
         FIVE_HOUR_MAX
@@ -725,10 +719,8 @@ fn overview_tiers(
     // the column has to absorb the extra cell or it leaks into `live`.
     let mut seven_day = if total >= SEVEN_DAY_WIDE_AT {
         seven_tier(SEVEN_DAY_MAX)
-    } else if total >= 58 {
-        seven_tier(5)
     } else {
-        0
+        seven_tier(5)
     };
     let overflow = |name: usize, kind: usize, five_hour: usize, seven_day: usize| {
         (fixed_overview_width(name, kind, five_hour, seven_day, 0, GAP_MIN) + TIMER_SLOT)
@@ -742,14 +734,12 @@ fn overview_tiers(
             seven_day = seven_tier(26);
         } else if seven_day > seven_tier(SEVEN_DAY_BAR) {
             seven_day = seven_tier(SEVEN_DAY_BAR);
-        } else if seven_day > 0 {
-            seven_day = 0;
+        } else if seven_day > seven_tier(5) {
+            seven_day = seven_tier(5);
         } else if five_hour > five_tier(17) {
             five_hour = five_tier(17);
         } else if five_hour > five_tier(12) {
             five_hour = five_tier(12);
-        } else if kind > 6 {
-            kind = 6;
         } else if name > 8 {
             name -= 1;
         } else if five_hour > five_tier(FIVE_HOUR_MIN) {
@@ -1209,7 +1199,7 @@ fn render_overview_row(
     let token_refused = crate::usage::dead_login_is_setup_token(profile)
         && crate::usage::dead_login_fingerprint(profile)
             .is_some_and(|fp| dead_logins.get(profile.name.as_str()) == Some(&fp));
-    let inner = TIMER_SLOT - 1;
+    let inner = TIMER_SLOT.saturating_sub(1);
     let timer_span = if not_current {
         // An unpolled row drawing a cached reading carries the amber `⋯` where a
         // polled row would count down to its next refresh: the figures beside it
@@ -1358,7 +1348,7 @@ fn render_overview_row(
         spans.push(Span::styled(fixed(&label, widths.kind), style));
     }
     spans.push(narrow_gap(widths));
-    spans.push(timer_span);
+    let _ = timer_span; spans.push(Span::raw("")); // patched: no refresh countdown
     // Bracketed bars ([███░░░]) for overview account rows only; brackets stay
     // dim — the fetch-state cue lives on the countdown above instead.
     // Usage-page gauges, chain bars, and fallback thresholds stay bracket-less.
