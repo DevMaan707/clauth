@@ -633,10 +633,13 @@ fn claude_note(
 }
 
 /// One codex account: no feed line (the chain is claude's), its active mark,
-/// and no switch line on either gauge.
+/// and no switch line on either gauge. A quarantined chain cannot feed: `╳`
+/// takes the mark cell, over the active mark, and the row steps down.
 fn codex_tank(row: &CodexRow) -> Tank {
     Tank {
-        mark: if row.active {
+        mark: if row.broken {
+            Span::styled(theme::DRY, theme::spent())
+        } else if row.active {
             Span::styled(theme::active_codex_mark(), theme::secondary())
         } else {
             Span::raw(" ")
@@ -644,7 +647,7 @@ fn codex_tank(row: &CodexRow) -> Tank {
         num: None,
         name: row.name.as_str().to_owned(),
         feeding: false,
-        quiet: false,
+        quiet: row.broken,
         five: Fuel::reading(row.five_hour.as_ref(), None),
         seven: Fuel::reading(row.seven_day.as_ref(), None),
         reset: None,

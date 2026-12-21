@@ -339,3 +339,120 @@ fn a_monthly_only_plan_fills_the_long_cell_and_names_its_window() {
         "the note names the window: {row}"
     );
 }
+
+/// Today's local date, `days` on: the renderer reads the plan note off the
+/// wall clock.
+fn days_from_today(days: u64) -> chrono::NaiveDate {
+    crate::format::local_day(now_epoch_secs())
+        .and_then(|d| d.checked_add_days(chrono::Days::new(days)))
+        .expect("a local date")
+}
+
+/// A plan that renews before the week resets (the fixture's week resets in
+/// three days) says how many days are left, in the note behind the 7d cell.
+#[test]
+fn plan_chip_renews_in_n_days_before_the_week_resets() {
+    let _home = HomeSandbox::new();
+    let app = panel(&[acct("billing", Some(10.0), Some(30.0))], &[], None);
+    app.config()
+        .find_mut(&ProfileName::from("billing"))
+        .expect("billing")
+        .plan_renews = Some(days_from_today(2));
+    let rows = buffer_rows(&render(&app, 70, 4));
+    let row = rows
+        .iter()
+        .find(|r| r.contains("billing"))
+        .unwrap_or_else(|| panic!("a billing row: {rows:#?}"));
+    assert!(
+        row.trim_end().ends_with("30 ███····╎··  renews in 2d"),
+        "{rows:#?}"
+    );
+}
+
+/// A plan that ends before the week resets names the days left, or `today`.
+#[test]
+fn plan_chip_ends_in_n_days_or_today_before_the_week_resets() {
+    let _home = HomeSandbox::new();
+    let app = panel(
+        &[
+            acct("ending", Some(10.0), Some(30.0)),
+            acct("final", Some(10.0), Some(30.0)),
+        ],
+        &[],
+        None,
+    );
+    {
+        let mut cfg = app.config();
+        cfg.find_mut(&ProfileName::from("ending"))
+            .expect("ending")
+            .plan_ends = Some(days_from_today(2));
+        cfg.find_mut(&ProfileName::from("final"))
+            .expect("final")
+            .plan_ends = Some(days_from_today(0));
+    }
+    let rows = buffer_rows(&render(&app, 70, 5));
+    let row = |name: &str| {
+        rows.iter()
+            .find(|r| r.contains(name))
+            .cloned()
+            .unwrap_or_default()
+    };
+    assert!(
+        row("ending").trim_end().ends_with("ends in 2d"),
+        "{rows:#?}"
+    );
+    assert!(row("final").trim_end().ends_with("ends today"), "{rows:#?}");
+}
+
+/// A quarantined codex chain cannot feed: `╳` in red takes its mark cell,
+/// over the active mark, its row steps down and its note names the broken
+/// login. A sound active account keeps the codex mark.
+#[test]
+fn a_quarantined_codex_row_renders_the_broken_marker() {
+    let home = HomeSandbox::new();
+    let _tier = TierSandbox::new(theme::Tier::Full);
+    let dir = home.home().join(".clauth");
+    crate::profile::mkdir_700(&dir).expect("mkdir .clauth");
+    std::fs::write(
+        dir.join("codex-profiles.toml"),
+        "active_profile = \"cx2\"\nprofiles = [\"cx1\", \"cx2\"]\n",
+    )
+    .expect("write codex state");
+    crate::testutil::write_codex_store(
+        "cx1",
+        &crate::testutil::codex_auth_body("acc.1", "refresh.cx1"),
+    );
+    crate::testutil::write_codex_store(
+        "cx2",
+        &crate::testutil::codex_auth_body("acc.2", "refresh.cx2"),
+    );
+    crate::codex_auth::quarantine_for_test("cx1", "reused", "refresh.cx1");
+
+    let rows = crate::tui::app::codex_rows();
+    assert_eq!(rows.len(), 2);
+    assert!(rows[0].broken, "the snapshot carries the quarantine read");
+    assert!(!rows[1].broken, "no record for cx2");
+
+    let broken = codex_tank(&rows[0]);
+    assert_eq!(broken.mark.content, theme::DRY);
+    assert_eq!(broken.mark.style, theme::spent(), "the cross is red");
+    assert!(broken.quiet, "the row steps down");
+    assert_eq!(
+        broken.note.as_ref().map(|(text, _)| text.as_str()),
+        Some(crate::format::DIAG_AUTH_BROKEN)
+    );
+    assert_eq!(
+        codex_tank(&rows[1]).mark.content,
+        theme::active_codex_mark(),
+        "the active account's codex mark takes the mark cell"
+    );
+    let active_broken = codex_tank(&CodexRow {
+        active: true,
+        ..rows[0].clone()
+    });
+    assert_eq!(
+        active_broken.mark.content,
+        theme::DRY,
+        "the dead credential outranks the active mark"
+    );
+}

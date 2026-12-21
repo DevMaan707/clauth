@@ -33950,10 +33950,10 @@ fn a_stood_down_tui_leaves_a_refused_setup_tokens_countdown_blank() {
     let dump: Vec<String> = rows.iter().map(|r| text(r)).collect();
     let row = rows
         .iter()
-        .find(|r| text(r).contains("⊘ probed"))
+        .find(|r| text(r).contains("probed") && text(r).contains("token rejected"))
         .unwrap_or_else(|| {
             panic!(
-                "the row wears the dead-login mark off the record:\n{}",
+                "the row names the refused token off the record:\n{}",
                 dump.join("\n")
             )
         });
