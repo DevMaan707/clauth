@@ -268,3 +268,74 @@ fn a_short_frame_gives_up_the_keys_then_the_feed_line() {
     );
     assert!(names(&five), "every account keeps its row: {five:#?}");
 }
+
+/// A wide name pads by the cells it draws, not by its chars: a CJK-named row's
+/// figures and gauges sit in the same columns as an ASCII row's.
+#[test]
+fn a_wide_name_keeps_every_column_in_line() {
+    let _home = HomeSandbox::new();
+    let app = panel(
+        &[
+            acct("測試帳號", Some(10.0), Some(20.0)),
+            acct("ascii", Some(10.0), Some(20.0)),
+        ],
+        &["測試帳號", "ascii"],
+        None,
+    );
+    let buf = render(&app, 70, 4);
+    // A buffer x is a cell column: a wide glyph fills two.
+    let gauge_cells = |y: u16| -> Vec<(u16, String)> {
+        (0..buf.area.width)
+            .filter(|&x| matches!(buf[(x, y)].symbol(), "█" | "╎" | "·"))
+            .map(|x| (x, buf[(x, y)].symbol().to_owned()))
+            .collect()
+    };
+    let rows = buffer_rows(&buf);
+    assert!(!gauge_cells(1).is_empty(), "{rows:#?}");
+    assert_eq!(gauge_cells(1), gauge_cells(2), "{rows:#?}");
+}
+
+/// A monthly-only plan (qwen's token plan) fills the long cell from its 30d
+/// quota, and its note names the window so the figure never reads as a week.
+#[test]
+fn a_monthly_only_plan_fills_the_long_cell_and_names_its_window() {
+    use crate::providers::Provider;
+    use crate::usage::{epoch_secs_to_iso, now_epoch_secs};
+    let _home = HomeSandbox::new();
+    let url = "https://token-plan.maas.qwencloudapi.com/apps/anthropic";
+    let mut qwen = Profile::new(
+        "qwen".to_string(),
+        Some(url.to_string()),
+        Some("k".to_string()),
+    );
+    qwen.provider = Provider::from_base_url(url);
+    let app = App::new(AppConfig {
+        state: AppState {
+            profiles: vec![qwen.name.clone()],
+            ..AppState::default()
+        },
+        profiles: vec![qwen],
+    });
+    let mut stats: crate::providers::ThirdPartyStats =
+        serde_json::from_str(crate::testutil::QWEN_MONTHLY_CACHE).expect("captured cache parses");
+    for bar in &mut stats.bars {
+        bar.resets_at = Some(epoch_secs_to_iso(now_epoch_secs() + 20 * 86_400));
+    }
+    app.third_party_usage_store
+        .lock()
+        .expect("third-party store")
+        .insert("qwen".to_string(), stats);
+    let rows = buffer_rows(&render(&app, 70, 4));
+    let row = rows
+        .iter()
+        .find(|r| r.contains("qwen"))
+        .unwrap_or_else(|| panic!("a qwen row: {rows:#?}"));
+    assert!(
+        row.contains("  0 ·"),
+        "the 30d quota fills the long cell: {row}"
+    );
+    assert!(
+        row.trim_end().ends_with("30d"),
+        "the note names the window: {row}"
+    );
+}
