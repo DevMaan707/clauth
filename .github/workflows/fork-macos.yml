@@ -2,6 +2,9 @@ name: fork macos build
 
 # Fork-only: builds the macOS arm64 binary for devmaan/custom so it never has
 # to be compiled on the owner's Mac. Download with `gh run download`.
+# Two runners, one target: GitHub's arm64 macOS pool is often out of capacity
+# (a job can sit queued 15 min and fail unacquired), so an Intel runner
+# cross-compiles the same aarch64 binary. Use whichever artifact lands first.
 on:
   workflow_dispatch:
   push:
@@ -13,15 +16,21 @@ env:
 
 jobs:
   build:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - name: rust toolchain
-        run: rustup toolchain install stable --profile minimal && rustup default stable
+        run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin && rustup default stable
       - name: build
-        run: cargo build --release --locked
+        run: cargo build --release --locked --target aarch64-apple-darwin
+      - name: check arch
+        run: file target/aarch64-apple-darwin/release/clauth | grep -q arm64
       - uses: actions/upload-artifact@v4
         with:
-          name: clauth-macos-aarch64
-          path: target/release/clauth
+          name: clauth-macos-aarch64-${{ matrix.os }}
+          path: target/aarch64-apple-darwin/release/clauth
           if-no-files-found: error
