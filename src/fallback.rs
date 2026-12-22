@@ -1618,12 +1618,15 @@ pub(crate) fn snapshot_chain_from(
     if !config.state.fallback_chain.iter().any(|n| n == member) {
         return None;
     }
-    Some(build_chain_snapshot(
-        config,
-        member.clone(),
-        &|_| false,
-        key_rejected,
-    ))
+    let mut snapshot = build_chain_snapshot(config, member.clone(), &|_| false, key_rejected);
+    // A hand-picked active spends its weekly reserve on purpose: only the hard
+    // cap (or its 5h line) moves the chain off it.
+    let hand_picked = config.state.hand_picked.as_ref() == Some(member)
+        && config.state.active_profile.as_ref() == Some(member);
+    if hand_picked && let Some(slot) = snapshot.chain.iter_mut().find(|m| m.name == *member) {
+        slot.weekly_line = WEEKLY_HARD_BLOCK_PCT;
+    }
+    Some(snapshot)
 }
 
 /// [`snapshot_chain`] for ONE live session: the same chain, evaluated from the

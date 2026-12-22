@@ -549,7 +549,7 @@ fn switch_profile_locked_with(
         } else {
             engine.force_install_credentials(name)?;
         }
-        finish_switch(config, target, held)?;
+        finish_switch(config, target, held, manual)?;
         Ok(SwitchOutcome {
             changed: true,
             left,
@@ -706,7 +706,7 @@ pub(crate) fn switch_profile_discard_gated(
         refuse_unanswered_outgoing(outgoing.as_ref(), answered, AnsweredLogin::Live)?;
         refuse_live_apply_before_credentials(config, &fresh, held)?;
         force_link_profile_credentials(target)?;
-        finish_switch(config, fresh, held)?;
+        finish_switch(config, fresh, held, true)?;
         Ok(true)
     })?;
     drop(guard);
@@ -875,7 +875,7 @@ pub(crate) fn switch_profile_reconciled_for_gated(
             force_capture_live_login(config)?
         };
         force_link_profile_credentials(name)?;
-        finish_switch(config, target, held)?;
+        finish_switch(config, target, held, true)?;
         Ok((Reconciled::Switched, outgoing, oauth_changed))
     })?;
     drop(guard);
@@ -2095,7 +2095,14 @@ pub(crate) fn outgoing_env_keys_now(config: &AppConfig) -> Result<Vec<String>> {
 /// Write `target` — the switch target as disk holds it under `held`, never the
 /// caller's copy — into the live settings, name it active on the fresh state,
 /// then mirror both into memory.
-fn finish_switch(config: &mut AppConfig, target: Profile, held: &StateLockHeld) -> Result<()> {
+/// `manual` marks a hand switch: the target becomes `hand_picked`, which an
+/// automatic switch clears (see [`crate::profile::AppState::hand_picked`]).
+fn finish_switch(
+    config: &mut AppConfig,
+    target: Profile,
+    held: &StateLockHeld,
+    manual: bool,
+) -> Result<()> {
     // Fresh state, not the whole in-memory list: a daemon drain may hold a
     // config older than a concurrent CLI delete/rename/login, and re-serializing
     // it would resurrect a deleted row or rewind an edit. Only the active marker
@@ -2111,8 +2118,10 @@ fn finish_switch(config: &mut AppConfig, target: Profile, held: &StateLockHeld) 
     // running under the flock here.
     let name = target.name.clone();
     state.set_active(Some(name.clone()), held);
+    state.hand_picked = manual.then(|| name.clone());
     save_app_state(&state)?;
     config.state.set_active(Some(name.clone()), held);
+    config.state.hand_picked = state.hand_picked.clone();
     if let Some(profile) = config.find_mut(&name) {
         profile.base_url = target.base_url;
         profile.typed_endpoint = target.typed_endpoint;

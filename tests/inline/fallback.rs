@@ -5377,6 +5377,47 @@ fn weekly_line_is_configurable_chain_wide() {
     );
 }
 
+#[test]
+fn a_hand_picked_active_past_the_weekly_line_stays_until_a_hard_limit() {
+    // Owner report (2026-12-22): a hand switch onto an account past the
+    // weekly line was undone by the next tick, which judged it spent.
+    let roster = |five: f64, seven: f64| {
+        vec![
+            profile_with_usage(
+                "a",
+                Some(95.0),
+                Some(usage_both(
+                    Some(window(five, Some(live_reset()))),
+                    Some(window(seven, Some(live_reset()))),
+                )),
+            ),
+            profile_with_util("b", Some(95.0), Some(10.0)),
+        ]
+    };
+    let picked = |five: f64, seven: f64| {
+        let (mut config, readings) = config_with_chain(roster(five, seven), "a");
+        config.state.hand_picked = Some("a".into());
+        walk_config(&config, &HashSet::new(), &readings)
+    };
+    assert_eq!(picked(40.0, 98.5), None, "the hand pick holds past the line");
+    let (config, readings) = config_with_chain(roster(40.0, 98.5), "a");
+    assert_eq!(
+        walk_config(&config, &HashSet::new(), &readings),
+        Some(SwitchAction::To("b".into())),
+        "an account the chain picked still leaves at the line"
+    );
+    assert_eq!(
+        picked(40.0, 100.0),
+        Some(SwitchAction::To("b".into())),
+        "the weekly hard cap still moves a hand pick"
+    );
+    assert_eq!(
+        picked(97.0, 98.5),
+        Some(SwitchAction::To("b".into())),
+        "so does its 5h line"
+    );
+}
+
 /// A soft-blocked (7d >= line, < 100) profile with fresh 5h headroom.
 fn weekly_soft_profile(name: &str) -> Fixture {
     profile_with_usage(

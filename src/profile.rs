@@ -1750,6 +1750,14 @@ pub(crate) struct AppState {
     /// threshold): the line protects the CHAIN — a wrong hop strands days.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) weekly_switch_threshold: Option<f64>,
+    /// The account the owner switched to by hand (TUI, CLI, MCP or REST),
+    /// while it is still the active one. Past the weekly line the chain would
+    /// leave it next tick, undoing the pick; a hand-picked active is judged at
+    /// the hard cap instead ([`crate::fallback::snapshot_chain_from`]), so it
+    /// stays until its 5h line or the weekly cap moves the chain. Any switch
+    /// rewrites it: a hand switch to its target, an automatic one to `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) hand_picked: Option<ProfileName>,
     /// Burn-aware floor: the lowest 5h utilization at which a projected switch
     /// may fire (`burn_aware_switching` only). The projection adds "would
     /// reach 100% within the look-ahead" beside the static threshold, and on a
@@ -2102,6 +2110,7 @@ impl Default for AppState {
             context_nudge_threshold_tokens: None,
             default_divergence: None,
             weekly_switch_threshold: None,
+            hand_picked: None,
             burn_switch_floor_pct: None,
             burn_horizon_cap_ms: None,
             herdr: HerdrSettings::default(),

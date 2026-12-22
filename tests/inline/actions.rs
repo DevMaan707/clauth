@@ -125,6 +125,25 @@ fn a_delayed_daemonless_publish_keeps_the_current_active_profile() {
     assert_eq!(feed_active(&home), "c");
 }
 
+/// The chain judges a hand-picked active at the weekly hard cap, so the pick
+/// must be recorded by a hand switch alone and cleared by the chain's own.
+#[test]
+fn a_hand_switch_marks_its_target_hand_picked_and_an_automatic_one_clears_it() {
+    let _home = HomeSandbox::new();
+    seed_keyless_switch_profiles();
+    let handle = switch_handle_from_disk();
+    let on_disk = || crate::profile::load_app_state().expect("load state").hand_picked;
+
+    switch_profile(&handle, &"b".into()).expect("hand switch to b");
+    assert_eq!(on_disk(), Some("b".into()), "a hand switch records its target");
+
+    let mut cfg = handle.lock().expect("config");
+    switch_profile_locked_gated(&mut cfg, &"c".into(), true).expect("chain switch to c");
+    assert_eq!(cfg.state.hand_picked, None, "an automatic switch clears the pick");
+    drop(cfg);
+    assert_eq!(on_disk(), None, "and clears it on disk");
+}
+
 #[test]
 fn ordered_daemonless_switch_publishes_the_latest_state() {
     let home = HomeSandbox::new();
