@@ -1,40 +1,48 @@
 #!/bin/sh
 # Claude Code StopFailure hook: carry a bare `claude` session on after a usage
-# limit once clauth's auto-switch has moved the global account, so nobody has
-# to type "continue".
+# limit once the account changes, so nobody has to press Esc or type "continue".
 #
-# Why a hook: Claude Code's own auto-continue (autoContinueAtUsageLimit) waits
-# for the limit to RESET (hours); a clauth switch does not end that wait early.
-# This hook (asyncRewake) waits for the switch instead, then exits 2, which
-# wakes the session; its next request goes out on the new account.
-# No switch within 10 min: exit 0, and Claude Code's reset wait stays in charge.
+# Why a hook: a session waiting out a limit sends nothing until the reset, so it
+# never sees a new login. This hook (asyncRewake) watches clauth instead, then
+# exits 2, which wakes the session; its next request goes out on the new login.
+# It wakes on a profile switch, on a clauth write to the Keychain (the daemon
+# putting the active login back), or after a full 5h window.
 #
-# Install: copy to ~/.claude/hooks/clauth-continue.sh and add to
-# ~/.claude/settings.json under "hooks":
-#   "StopFailure": [{"matcher": "rate_limit", "hooks": [{"type": "command",
+# Install: sh contrib/macos-daemon.sh does it, or copy this to
+# ~/.claude/hooks/ and add to ~/.claude/settings.json:
+#   "env": {"CLAUDE_CODE_RETRY_WATCHDOG_MAX_USAGE_LIMIT_WAIT_MS": "1000"}
+#   "hooks": {"StopFailure": [{"matcher": "rate_limit", "hooks": [{"type": "command",
 #     "command": "sh \"$HOME/.claude/hooks/clauth-continue.sh\"",
-#     "asyncRewake": true, "timeout": 660}]}]
+#     "asyncRewake": true, "timeout": 19000}]}]}
+# The env cap matters under CLAUDE_CODE_RETRY_WATCHDOG=1: without it the turn
+# sleeps inside Claude Code until the reset and no StopFailure ever fires.
 #
-# Tested on Claude Code 2.1.353 against a fake API answering 429: no wake
-# before the switch, wake within 15 s after it, the woken turn succeeds.
-# ponytail: compares against the account active when the hook starts; a switch
-# landing between the 429 and that read is missed (falls back to the reset wait).
+# ponytail: polls two files every 15 s; a switch landing between the 429 and the
+# first read is missed (the 5h wake still covers it).
 
 # `clauth start` sessions run on their own CLAUDE_CONFIG_DIR and a global switch
 # does not move them, so waking one would only hit the same limit again.
 [ -n "$CLAUDE_CONFIG_DIR" ] && exit 0
-cat >/dev/null
+transcript=$(sed -n 's/.*"transcript_path" *: *"\([^"]*\)".*/\1/p')
 
-active() { sed -n 's/^active_profile = "\(.*\)"$/\1/p' "$HOME/.clauth/profiles.toml" 2>/dev/null; }
-from=$(active)
+# Replies from a real model (a limit notice is logged as "<synthetic>").
+replies() { [ -f "$transcript" ] && grep -c '"model":"claude-' "$transcript"; }
+state() {
+    sed -n 's/^active_profile = "\(.*\)"$/\1/p' "$HOME/.clauth/profiles.toml" 2>/dev/null
+    cat "$HOME/.clauth/keychain-item-stamp" 2>/dev/null
+}
+from=$(state)
+seen=$(replies)
 i=0
-while [ "$i" -lt 40 ]; do
-  sleep 15
-  to=$(active)
-  if [ -n "$to" ] && [ "$to" != "$from" ]; then
-    echo "A usage limit stopped this turn on '$from'; clauth has switched the account to '$to'. Continue the task from where it stopped." >&2
-    exit 2
-  fi
-  i=$((i + 1))
+while [ "$i" -lt 1220 ]; do # 5h05m
+    sleep "${CLAUTH_CONTINUE_POLL:-15}"
+    # Somebody already carried the session on: stay quiet.
+    [ "$(replies)" = "$seen" ] || exit 0
+    if [ "$(state)" != "$from" ]; then
+        echo "A usage limit stopped this turn and the account has changed since. Continue the task from where it stopped." >&2
+        exit 2
+    fi
+    i=$((i + 1))
 done
-exit 0
+echo "A usage limit stopped this turn and its window has passed. Continue the task from where it stopped." >&2
+exit 2

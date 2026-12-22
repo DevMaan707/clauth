@@ -69,7 +69,7 @@ curl -fsSL https://raw.githubusercontent.com/uwuclxdy/clauth/mommy/install.sh | 
 
 Binary installs update themselves in the background within their major version: the running daemon and every TUI check at their start and then hourly, and the release is checksum and signature verified before anything is replaced. A new major version is never installed automatically; clauth names it, and you install it by hand after reading its release note. The Config tab's `auto-update` toggle turns updates off, and `CLAUTH_NO_UPDATE=1` overrides it. Cargo installs upgrade with `cargo install clauth`. On first launch clauth offers to install shell completions, asking before it touches your shell rc. More: [Install](https://github.com/uwuclxdy/clauth/wiki/Install).
 
-On macOS, run `sh contrib/macos-daemon.sh` once: it keeps `clauth daemon` running, so the profile you select stays the one every Claude Code session uses.
+On macOS, run `sh contrib/macos-daemon.sh` once: it keeps `clauth daemon` running, so the profile you select stays the one every Claude Code session uses, and a session stopped on a usage limit resumes after you switch.
 
 ## Quickstart
 
